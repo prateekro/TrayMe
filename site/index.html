@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrayMe: clipboard, files and notes for Mac</title>
+<meta name="description" content="TrayMe is a free Mac app that keeps your clipboard history, a shelf for files and quick notes in one panel at the top of your screen.">
+<link rel="canonical" href="https://trayme.openprai.com/">
+<link rel="icon" href="/assets/icon-180.png">
+<link rel="apple-touch-icon" href="/assets/icon-180.png">
+<link rel="stylesheet" href="/assets/styles.css">
+<meta property="og:title" content="TrayMe: clipboard, files and notes for Mac">
+<meta property="og:description" content="TrayMe is a free Mac app that keeps your clipboard history, a shelf for files and quick notes in one panel at the top of your screen.">
+<meta property="og:image" content="https://trayme.openprai.com/assets/share.png">
+<meta property="og:url" content="https://trayme.openprai.com/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"TrayMe","applicationCategory":"UtilitiesApplication","operatingSystem":"macOS 26 or later","url":"https://trayme.openprai.com/","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"author":{"@type":"Person","name":"Prateek Rokadiya"}}
+</script>
+<script src="/assets/site.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <a class="name" href="/"><img src="/assets/icon-180.png" alt="" width="24" height="24">TrayMe</a>
+  <a href="/support">Support</a>
+  <a href="/privacy">Privacy</a>
+  <button id="tray" type="button" aria-label="Show or hide the TrayMe panel" aria-controls="panel" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 13.5 6.2 5.8A1.6 1.6 0 0 1 7.7 4.6h8.6a1.6 1.6 0 0 1 1.5 1.2L20 13.5v4.3a1.6 1.6 0 0 1-1.6 1.6H5.6A1.6 1.6 0 0 1 4 17.8z"/><path d="M4 13.5h4.6c.5 0 .8.4.9.9a2.5 2.5 0 0 0 5 0c.1-.5.4-.9.9-.9H20"/></svg></button>
+</header>
+<main>
+<div class="desk">
+  <div class="panel" id="panel">
+    <picture>
+      <source media="(max-width: 760px) and (prefers-color-scheme: dark)" srcset="/assets/panel-dark-small.webp" width="860" height="642">
+      <source media="(max-width: 760px)" srcset="/assets/panel-light-small.webp" width="860" height="642">
+      <source media="(prefers-color-scheme: dark)" srcset="/assets/panel-dark.webp" width="2400" height="596">
+      <img src="/assets/panel-light.webp" width="2400" height="596" fetchpriority="high" alt="The TrayMe panel under the Mac menu bar: copied text, links and a picture on the left, a shelf of seven files in the middle, and a note called Launch week on the right.">
+    </picture>
+  </div>
+  <div class="intro">
+    <h1>Your clipboard, files and notes, at the top of your screen</h1>
+    <p>TrayMe is a small Mac app that remembers what you copy, holds the files you need today and keeps your quick notes. It opens in one panel and closes when you click away.</p>
+    <p class="status">Free. Coming soon to the Mac App Store, for macOS 26 and later.</p>
+  </div>
+</div>
+
+<div class="wrap">
+  <section>
+    <h2>One panel, three jobs</h2>
+    <div class="columns">
+      <div class="clip">
+        <h3>Clipboard</h3>
+        <ul>
+          <li>Finds text, links, code, images and files you copied earlier</li>
+          <li>Searches inside pictures, and understands “images yesterday” or “from Safari”</li>
+          <li>Copies text in another form, such as plain, sorted or upper case</li>
+          <li>Edits images: draw, label, redact, crop and resize</li>
+        </ul>
+      </div>
+      <div class="file">
+        <h3>Files</h3>
+        <ul>
+          <li>Drag files to the top of the screen and pick them up later in any app</li>
+          <li>Holds up to 500 files, or 1,000 if you change it in Settings</li>
+          <li>Keeps links to your files, or its own copies if you prefer</li>
+          <li>Previews files with Quick Look</li>
+        </ul>
+      </div>
+      <div class="note">
+        <h3>Notes</h3>
+        <ul>
+          <li>Saves as you type</li>
+          <li>Pin, sort and search your notes</li>
+          <li>Shows Markdown as formatted text</li>
+          <li>Exports notes as Markdown files</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Four ways to open it</h2>
+    <dl class="ways">
+      <div><dt>Scroll up</dt><dd>with the pointer at the top edge of any screen</dd></div>
+      <div><dt>Drag a file</dt><dd>to the top edge, and drop it on the shelf</dd></div>
+      <div><dt>Press <kbd>⌃⇧⌘U</kbd></dt><dd>or a shortcut that you choose</dd></div>
+      <div><dt>Click the tray icon</dt><dd>in the menu bar. The one at the top of this page works too.</dd></div>
+    </dl>
+  </section>
+
+  <section class="quiet">
+    <h2>Nothing leaves your Mac</h2>
+    <p>TrayMe has no account, no ads and no tracking. It has no network access at all, so it can’t send your clips, files or notes anywhere.</p>
+    <p>It skips what password managers mark as private. Clips that look like passwords or card numbers are hidden, kept off the disk and deleted after 10 minutes.</p>
+    <p><a href="/privacy">Read the privacy policy</a></p>
+  </section>
+</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a href="/">Home</a>
+    <a href="/support">Support</a>
+    <a href="/privacy">Privacy</a>
+    <a href="https://openprai.com/">OpenPrAI</a>
+    <span>© 2026 Prateek Rokadiya</span>
+  </div>
+</footer>
+</body>
+</html>

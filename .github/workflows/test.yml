@@ -20,7 +20,7 @@ jobs:
           -project TrayMe.xcodeproj
           -scheme TrayMe
           -destination 'platform=macOS'
-          CODE_SIGN_IDENTITY=-
+          CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
       - name: Build for release
         run: >
           xcodebuild build
@@ -28,4 +28,4 @@ jobs:
           -scheme TrayMe
           -configuration Release
           -destination 'generic/platform=macOS'
-          CODE_SIGN_IDENTITY=-
+          CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=

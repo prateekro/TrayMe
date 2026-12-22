@@ -62,7 +62,7 @@ Click anywhere else, or press Esc, to close it.
 - Text in images is read on your Mac with Apple's Vision framework.
 - macOS can ask before an app reads the clipboard. To record what you copy, allow TrayMe under **System Settings > Privacy & Security > Paste from Other Apps**.
 
-Read the full [privacy policy](PRIVACY.md).
+Read the full [privacy policy](https://trayme.openprai.com/privacy).
 
 ## Build it
 
@@ -80,6 +80,7 @@ The **TrayMe Demo** scheme uses a separate data folder, so you can try things wi
 | `TrayMe/UI` | The panel, its keyboard rules and its views |
 | `TrayMe/Editor` | The image editor |
 | `TrayMeTests` | Tests |
+| `site` | [trayme.openprai.com](https://trayme.openprai.com). Cloudflare Pages publishes it when `main` changes |
 
 Three rules keep the app quick and safe:
 

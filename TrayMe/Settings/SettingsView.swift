@@ -77,8 +77,8 @@ struct SettingsView: View {
         .frame(minWidth: 460, idealWidth: 480, minHeight: 420, idealHeight: 640)
     }
 
-    private static let privacyPolicy = URL(string: "https://github.com/prateekro/TrayMe/blob/main/PRIVACY.md")!
-    private static let help = URL(string: "https://github.com/prateekro/TrayMe/issues")!
+    private static let privacyPolicy = URL(string: "https://trayme.openprai.com/privacy")!
+    private static let help = URL(string: "https://trayme.openprai.com/support")!
     private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 }
 
