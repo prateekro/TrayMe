@@ -93,12 +93,14 @@ Apple accepts one to ten pictures, in 1280 × 800, 1440 × 900, 2560 × 1600 or 
 
 ## Before the first submission
 
-Saved in App Store Connect on December 22, 2026: name, subtitle, category, texts, addresses, copyright, review notes and version 1.1.
+Done in App Store Connect on December 22, 2026:
+
+- [x] Name, subtitle, category, texts, addresses, copyright and review notes
+- [x] The five screenshots, in order
+- [x] Build 1.1 (2) chosen for version 1.1. The store icon comes from the build
 
 Still open:
 
-- [ ] Add the five screenshots
-- [ ] Choose build 2 on the version page
 - [ ] Contact details for App Review: name, phone number and email
 - [ ] App privacy: the app collects nothing, so "Data Not Collected"
 - [ ] Age rating questions

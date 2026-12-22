@@ -40,9 +40,11 @@ It prints what it does and keeps a copy in `build/upload.log`. It worked when th
 
 ## 4. Try it with TestFlight
 
-1. Open TestFlight in App Store Connect. A new build is ready after a few minutes.
-2. The first time, create an internal testing group and add yourself. Internal testers need no review from Apple.
-3. Install TestFlight from the Mac App Store and open the invitation.
+1. A new build is ready a few minutes after the upload. Everyone in the test group **Internal** gets it without a review by Apple, because the group has automatic distribution on.
+2. To add someone, open TestFlight in App Store Connect, then Internal, then the plus next to Testers. They must be listed under Users and Access first. They get an email and click View in TestFlight.
+3. On the Mac, TestFlight installs TrayMe in Applications. Finder calls it a Beta Application, which tells it apart from a copy started by Xcode.
+
+The test build uses the same clips, files, notes and settings as other copies of TrayMe on that Mac. Quit a copy that runs from Xcode first.
 
 A TestFlight build stops working after 90 days. TestFlight is also the way to try TrayMe on a newer macOS than the one you build on.
 
