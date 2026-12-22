@@ -60,6 +60,9 @@ Click anywhere else, or press Esc, to close it.
 - Content that password managers mark as private is never recorded, and you can exclude any app.
 - Clips that look like passwords, keys or card numbers are hidden, never written to disk and deleted after 10 minutes.
 - Text in images is read on your Mac with Apple's Vision framework.
+- macOS can ask before an app reads the clipboard. To record what you copy, allow TrayMe under **System Settings > Privacy & Security > Paste from Other Apps**.
+
+Read the full [privacy policy](PRIVACY.md).
 
 ## Build it
 

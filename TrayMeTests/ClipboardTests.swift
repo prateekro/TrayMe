@@ -8,12 +8,13 @@ struct ClipboardTests {
     let settings = AppSettings.forTesting()
     let pasteboard = NSPasteboard(name: .init("TrayMeTests-" + UUID().uuidString))
 
-    func manager(frontmost: String? = "com.example.editor") -> ClipboardManager {
+    func manager(frontmost: String? = "com.example.editor",
+                 access: (() -> NSPasteboard.AccessBehavior)? = nil) -> ClipboardManager {
         ClipboardManager(
             settings: settings, pasteboard: pasteboard,
             store: JSONStore(url: folder.url.appendingPathComponent("clipboard.json")),
             folder: ClipFolder(url: folder.folder("data")), legacyImages: folder.folder("legacy"),
-            frontmostApp: { frontmost }
+            frontmostApp: { frontmost }, access: access
         )
     }
 
@@ -31,6 +32,44 @@ struct ClipboardTests {
         item.setData(TestImage.png(image), forType: .png)
         if let text { item.setString(text, forType: .string) }
         pasteboard.writeObjects([item])
+    }
+
+    // MARK: Permission
+
+    @Test(arguments: [NSPasteboard.AccessBehavior.ask, .alwaysDeny])
+    func readsNothingWhenMacOSWouldAskOrRefuse(_ behavior: NSPasteboard.AccessBehavior) {
+        var access = NSPasteboard.AccessBehavior.alwaysAllow
+        let clipboard = manager(access: { access })
+        copy("Before")
+        clipboard.checkForChanges()
+        access = behavior
+        copy("After")
+        clipboard.checkForChanges()
+        #expect(clipboard.items.map(\.content) == ["Before"])
+        #expect(clipboard.needsPermission)
+
+        // Allowed in System Settings. What was copied in between stays unread.
+        access = .alwaysAllow
+        clipboard.checkAccess()
+        #expect(!clipboard.needsPermission)
+        clipboard.checkForChanges()
+        #expect(clipboard.items.map(\.content) == ["Before"])
+        copy("Allowed")
+        clipboard.checkForChanges()
+        #expect(clipboard.items.map(\.content) == ["Allowed", "Before"])
+    }
+
+    @Test func theFirstQuestionIsAskedOnlyOnce() {
+        // macOS moves an app from "default" to "ask" as soon as it has asked once.
+        var answers: [NSPasteboard.AccessBehavior] = [.default]
+        let clipboard = manager(access: { answers.isEmpty ? .ask : answers.removeFirst() })
+        copy("One")
+        clipboard.checkForChanges()
+        #expect(clipboard.items.map(\.content) == ["One"])
+        #expect(clipboard.needsPermission)
+        copy("Two")
+        clipboard.checkForChanges()
+        #expect(clipboard.items.map(\.content) == ["One"])
     }
 
     // MARK: Recording

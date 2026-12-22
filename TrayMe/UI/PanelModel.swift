@@ -66,6 +66,7 @@ final class PanelModel {
         files.searchText = ""
         notes.searchText = ""
         notes.resort()
+        clipboard.checkAccess()
         selectedClip = clipboard.visibleItems.first?.id
         show(requested ?? settings.startPane)
         Task { await files.refresh() }

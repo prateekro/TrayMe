@@ -69,12 +69,16 @@ struct SettingsView: View {
 
             Section {
                 LabeledContent("Version", value: Self.version)
+                Link("Privacy Policy", destination: Self.privacyPolicy)
+                Link("Help and Feedback", destination: Self.help)
             }
         }
         .formStyle(.grouped)
         .frame(minWidth: 460, idealWidth: 480, minHeight: 420, idealHeight: 640)
     }
 
+    private static let privacyPolicy = URL(string: "https://github.com/prateekro/TrayMe/blob/main/PRIVACY.md")!
+    private static let help = URL(string: "https://github.com/prateekro/TrayMe/issues")!
     private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
 }
 

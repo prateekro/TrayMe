@@ -36,13 +36,11 @@ struct ClipboardPane: View {
                 Notice(symbol: "pause.circle", message: "Recording is paused", actionTitle: "Resume",
                        action: { model.settings.clipboardEnabled = true })
             }
-            if clipboard.isAccessDenied {
-                EmptyHint(
-                    symbol: "lock", title: "TrayMe can't read the clipboard",
-                    detail: "Allow “Paste from Other Apps” for TrayMe in Privacy & Security.",
-                    actionTitle: "Open System Settings", action: { Self.openPrivacySettings() }
-                )
-            } else if items.isEmpty {
+            if needsPermission, !clipboard.items.isEmpty {
+                Notice(symbol: "lock", message: "New copies aren't recorded. " + Self.permissionHelp,
+                       actionTitle: "Open Settings", action: { Self.openPrivacySettings() })
+            }
+            if items.isEmpty {
                 emptyHint
             } else {
                 if clipboard.searchText.isEmpty, !clipboard.showsFavoritesOnly { FavoritesBar(model: model) }
@@ -63,6 +61,9 @@ struct ClipboardPane: View {
                       detail: "You can also search for “images yesterday” or “from Safari”.")
         } else if model.clipboard.showsFavoritesOnly {
             EmptyHint(symbol: "star", title: "No favorites yet", detail: "Star a clip to keep it here.")
+        } else if needsPermission {
+            EmptyHint(symbol: "lock", title: "TrayMe needs your permission", detail: Self.permissionHelp,
+                      actionTitle: "Open Settings", action: { Self.openPrivacySettings() })
         } else {
             EmptyHint(symbol: Pane.clipboard.symbol, title: "Nothing copied yet",
                       detail: "What you copy shows up here.")
@@ -85,6 +86,10 @@ struct ClipboardPane: View {
             }
         }
     }
+
+    private var needsPermission: Bool { model.settings.clipboardEnabled && model.clipboard.needsPermission }
+
+    private static let permissionHelp = "In Privacy & Security, set TrayMe to Allow under “Paste from Other Apps”."
 
     private static func openPrivacySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension") {
