@@ -1,0 +1,109 @@
+import Foundation
+import Testing
+@testable import TrayMe
+
+struct FilesTests {
+    let folder = TestFolder()
+    let settings = AppSettings.forTesting()
+
+    func manager() -> FilesManager {
+        FilesManager(
+            settings: settings, store: JSONStore(url: folder.url.appendingPathComponent("files.json")),
+            storage: folder.folder("stored"), bookmarks: folder.folder("bookmarks")
+        )
+    }
+
+    @Test func sameNameFromTwoFoldersIsAllowed() async {
+        let files = manager()
+        let outcome = await files.add([folder.file("a/Plan.txt", "1"), folder.file("b/Plan.txt", "2")])
+        #expect(outcome == .init(added: 2))
+        #expect(files.files.map(\.name) == ["Plan.txt", "Plan.txt"])
+    }
+
+    @Test func theSameFileIsAddedOnce() async {
+        let files = manager()
+        let file = folder.file("Plan.txt", "1")
+        _ = await files.add([file])
+        let outcome = await files.add([file])
+        #expect(outcome == .init(duplicates: 1))
+        #expect(files.files.count == 1)
+    }
+
+    @Test func copiesGetTheirOwnNames() async {
+        settings.copiesFiles = true
+        let files = manager()
+        _ = await files.add([folder.file("a/Plan.txt", "1"), folder.file("b/Plan.txt", "2")])
+        #expect(files.files.map(\.name) == ["Plan.txt", "Plan 2.txt"])
+        #expect(files.files.allSatisfy(files.isCopy))
+        let again = await files.add([folder.file("c/Plan.txt", "1")])
+        #expect(again.duplicates == 1)
+    }
+
+    @Test func aFullShelfNeverPushesFilesOut() async {
+        settings.filesLimit = 10
+        let files = manager()
+        _ = await files.add((0..<8).map { folder.file("\($0).txt") })
+        let outcome = await files.add((10..<15).map { folder.file("\($0).txt") })
+        #expect(outcome == .init(added: 2, overLimit: 3))
+        #expect(files.files.count == 10)
+        #expect(files.files.contains { $0.name == "0.txt" })
+        #expect(PanelModel.message(for: outcome, limit: 10) == "The shelf is full (10). 3 files not added.")
+    }
+
+    @Test func removingACopyCanBeUndoneUntilItIsFinal() async {
+        settings.copiesFiles = true
+        let files = manager()
+        _ = await files.add([folder.file("Plan.txt", "1"), folder.file("Other.txt", "2")])
+        let plan = files.files.first { $0.name == "Plan.txt" }!
+        let order = files.files.map(\.id)
+        let undo = files.remove(plan.id)
+        #expect(files.files.count == 1)
+        #expect(FileManager.default.fileExists(atPath: plan.url.path))
+        undo?()
+        #expect(files.files.map(\.id) == order)
+        files.remove(plan.id)
+        files.flush()
+        #expect(!FileManager.default.fileExists(atPath: plan.url.path))
+    }
+
+    @Test func removingALinkLeavesTheOriginal() async {
+        let files = manager()
+        let original = folder.file("Plan.txt", "1")
+        _ = await files.add([original])
+        files.clear(.everything)
+        files.flush()
+        #expect(files.files.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: original.path))
+    }
+
+    @Test func missingFilesAreNoticed() async {
+        let files = manager()
+        let original = folder.file("Plan.txt", "1")
+        _ = await files.add([original])
+        try? FileManager.default.removeItem(at: original)
+        await files.refresh()
+        #expect(files.files.first?.isMissing == true)
+        _ = folder.file("Plan.txt", "1")
+        await files.refresh()
+        #expect(files.files.first?.isMissing == false)
+    }
+
+    @Test func filesAreFoundAgainAfterARestart() async {
+        let first = manager()
+        _ = await first.add([folder.file("Plan.txt", "1")])
+        first.flush()
+        let second = manager()
+        await second.restoreAccess()
+        #expect(second.files.map(\.name) == ["Plan.txt"])
+        #expect(second.files.first?.isMissing == false)
+    }
+
+    @Test func filesFromVersion1Load() {
+        let original = folder.file("Old.txt", "1")
+        _ = folder.file("files.json", """
+        [{"id":"E621E1F8-C36C-495A-93FC-0C247A3E6E5F","url":"\(original.absoluteString)","name":"Old.txt",
+          "fileType":"txt","size":1,"addedDate":"2025-11-18T10:00:00Z"}]
+        """)
+        #expect(manager().files.map(\.name) == ["Old.txt"])
+    }
+}

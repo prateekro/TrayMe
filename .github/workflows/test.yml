@@ -1,0 +1,31 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: >
+          xcodebuild test
+          -project TrayMe.xcodeproj
+          -scheme TrayMe
+          -destination 'platform=macOS'
+          CODE_SIGN_IDENTITY=-
+      - name: Build for release
+        run: >
+          xcodebuild build
+          -project TrayMe.xcodeproj
+          -scheme TrayMe
+          -configuration Release
+          -destination 'generic/platform=macOS'
+          CODE_SIGN_IDENTITY=-
