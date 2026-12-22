@@ -85,9 +85,15 @@ private struct NoteRow: View {
                         .foregroundStyle(.tint)
                 }
             }
-            Text(RelativeTime.text(for: note.modifiedDate, now: max(model.now, note.modifiedDate)))
-                .font(.system(size: 11))
-                .foregroundStyle(.tertiary)
+            HStack(spacing: 6) {
+                Text(RelativeTime.text(for: note.modifiedDate, now: max(model.now, note.modifiedDate)))
+                    .foregroundStyle(.tertiary)
+                    .fixedSize()
+                Text(note.preview)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .font(.system(size: 11))
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
@@ -212,13 +218,18 @@ private struct NoteEditor: View {
 private struct NoteFooter: View {
     let note: Note
     let now: Date
-    @State private var words = 0
+    @State private var size = TextSize()
 
     var body: some View {
         HStack {
-            Text(words == 1 ? "1 word" : "\(words) words")
+            Text(size.words == 1 ? "1 word" : "\(size.words) words")
+                .help("Characters: \(size.characters.formatted())\nLines: \(size.lines.formatted())")
             Spacer()
             Text("Edited \(RelativeTime.text(for: note.modifiedDate, now: max(now, note.modifiedDate)).lowercased())")
+                .help("""
+                    Edited \(note.modifiedDate.formatted(date: .abbreviated, time: .shortened))
+                    Created \(note.createdDate.formatted(date: .abbreviated, time: .shortened))
+                    """)
         }
         .font(.system(size: 11))
         .foregroundStyle(.tertiary)
@@ -228,20 +239,26 @@ private struct NoteFooter: View {
             // Waits for a pause in typing, then counts in the background.
             try? await Task.sleep(for: .milliseconds(200))
             if Task.isCancelled { return }
-            let count = await WordCount.count(note.content)
-            if !Task.isCancelled { words = count }
+            let measured = await TextSize.measure(note.content)
+            if !Task.isCancelled { size = measured }
         }
     }
 }
 
-nonisolated enum WordCount {
+nonisolated struct TextSize: Equatable, Sendable {
+    var words = 0
+    var characters = 0
+    var lines = 0
+
     @concurrent
-    static func count(_ text: String) async -> Int {
-        var count = 0
+    static func measure(_ text: String) async -> TextSize {
+        var size = TextSize()
         text.enumerateSubstrings(in: text.startIndex..., options: [.byWords, .substringNotRequired]) { _, _, _, _ in
-            count += 1
+            size.words += 1
         }
-        return count
+        size.characters = text.count
+        size.lines = text.isEmpty ? 0 : text.reduce(1) { $1.isNewline ? $0 + 1 : $0 }
+        return size
     }
 }
 

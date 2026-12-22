@@ -17,6 +17,7 @@ struct FilesPane: View {
         VStack(spacing: 0) {
             PaneHeader(prompt: "Search files", search: $files.searchText, field: .filesSearch, focus: focus) {
                 if files.isWorking { ProgressView().controlSize(.small) }
+                if !files.files.isEmpty { count(files.files.count) }
                 options
                 if showsSettings { SettingsButton(model: model) }
             }
@@ -44,6 +45,17 @@ struct FilesPane: View {
             }
         }
         .onChange(of: files.searchText) { model.selectedFile = files.visibleFiles.first?.id }
+    }
+
+    private func count(_ number: Int) -> some View {
+        let limit = model.settings.filesLimit
+        return Text("\(number)/\(limit)")
+            .font(.system(size: 11))
+            .monospacedDigit()
+            .foregroundStyle(number < limit ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.orange))
+            .fixedSize()
+            .help("The shelf holds \(number) of \(limit) files. Change the limit in Settings.")
+            .accessibilityLabel("\(number) of \(limit) files")
     }
 
     private func grid(_ files: [FileItem]) -> some View {
@@ -109,6 +121,16 @@ private struct FileCard: View {
                         Image(systemName: "questionmark.circle.fill")
                             .font(.system(size: 18))
                             .symbolRenderingMode(.hierarchical)
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    // Links are the rule. A copy takes space and lives on when the original is gone.
+                    if model.files.isCopy(file) {
+                        Image(systemName: "square.on.square.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                            .padding(3)
+                            .background(.background, in: .circle)
                     }
                 }
             Text(file.name)

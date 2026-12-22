@@ -18,11 +18,14 @@ Click anywhere else, or press Esc, to close it.
 **Clipboard**
 - Remembers text, links, code, images and files, and keeps formatting.
 - Finds clips as you type, including text inside images.
-- Keeps favorites until you remove them.
-- Edits images: draw, label, redact, crop, rotate, resize and adjust colors.
+- Understands words that describe a clip: “links”, “images”, “files”, “code”, “emails”, “today”, “yesterday”, “last week” and “from Safari”.
+- Keeps favorites until you remove them, one click away above the list.
+- Copies text in another form: upper or lower case, sorted lines, formatted JSON, decoded URLs and more. Right-click a clip and choose **Copy As**.
+- Edits images: draw, label, redact, crop, rotate, resize, sharpen and adjust colors.
+- Exports the history as CSV, JSON or text, from Settings.
 
 **Files**
-- Holds links to files, or its own copies if you turn that on.
+- Holds links to files, or its own copies if you turn that on. Copies have a small badge.
 - Previews with Quick Look. Drag files in and out.
 
 **Notes**
@@ -44,6 +47,7 @@ Click anywhere else, or press Esc, to close it.
 | Space | Quick Look the selected file |
 | ⌘V | Add copied files to the shelf |
 | ⌘N | New note |
+| ⌘P | Pin or unpin the note |
 | ⌘, | Settings |
 | Esc | Go back one step, then close |
 

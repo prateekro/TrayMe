@@ -19,10 +19,12 @@ nonisolated struct ClipboardItem: Identifiable, Codable, Hashable, Sendable {
     var hasFormatting: Bool
     /// Looks like a password, key or card number. Kept in memory only.
     var isSecret: Bool
+    /// The bundle identifier of the app it was copied from.
+    var source: String?
 
     init(id: UUID = UUID(), content: String, type: Kind = .text, date: Date = .now, isFavorite: Bool = false,
          imageHash: String? = nil, recognizedText: String? = nil,
-         hasFormatting: Bool = false, isSecret: Bool = false) {
+         hasFormatting: Bool = false, isSecret: Bool = false, source: String? = nil) {
         self.id = id
         self.content = content
         self.timestamp = date
@@ -32,10 +34,11 @@ nonisolated struct ClipboardItem: Identifiable, Codable, Hashable, Sendable {
         self.recognizedText = recognizedText
         self.hasFormatting = hasFormatting
         self.isSecret = isSecret
+        self.source = source
     }
 
     private nonisolated enum CodingKeys: String, CodingKey {
-        case id, content, timestamp, isFavorite, type, imageHash, recognizedText, hasFormatting
+        case id, content, timestamp, isFavorite, type, imageHash, recognizedText, hasFormatting, source
     }
 
     init(from decoder: Decoder) throws {
@@ -50,6 +53,7 @@ nonisolated struct ClipboardItem: Identifiable, Codable, Hashable, Sendable {
         recognizedText = try values.decodeIfPresent(String.self, forKey: .recognizedText)
         hasFormatting = try values.decodeIfPresent(Bool.self, forKey: .hasFormatting) ?? false
         isSecret = false
+        source = try values.decodeIfPresent(String.self, forKey: .source)
     }
 
     // MARK: Display
@@ -77,10 +81,13 @@ nonisolated struct ClipboardItem: Identifiable, Codable, Hashable, Sendable {
         return content.split(separator: "\n").map { URL(fileURLWithPath: String($0)) }
     }
 
-    func matches(_ query: String) -> Bool {
-        if isSecret { return false }
+    var contact: TextClassifier.Contact? {
+        type == .text && !isSecret ? TextClassifier.contact(in: content) : nil
+    }
+
+    func contains(_ text: String) -> Bool {
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        if content.range(of: query, options: options) != nil { return true }
-        return recognizedText?.range(of: query, options: options) != nil
+        if content.range(of: text, options: options) != nil { return true }
+        return recognizedText?.range(of: text, options: options) != nil
     }
 }

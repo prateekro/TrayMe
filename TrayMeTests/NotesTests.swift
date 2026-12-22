@@ -96,4 +96,23 @@ struct NotesTests {
         #expect(Note(title: "..").fileName == "Note")
         #expect(Note(content: "\n\n# First line\nmore").displayTitle == "First line")
     }
+
+    @Test func thePreviewDoesNotRepeatTheTitle() {
+        #expect(Note(content: "# Plans\n\nBuy  wood\nPaint").preview == "Buy  wood Paint")
+        #expect(Note(title: "Plans", content: "Buy wood\nPaint").preview == "Buy wood Paint")
+        #expect(Note(content: "Plans").preview.isEmpty)
+    }
+
+    @Test func sortingByLength() {
+        let notes = manager()
+        for text in ["Longest of them", "Short", "Middle one"] { notes.edit(notes.create(), content: text) }
+        notes.sort = .length
+        #expect(notes.notes.map(\.content) == ["Longest of them", "Middle one", "Short"])
+    }
+
+    @Test func textIsMeasured() async {
+        let size = await TextSize.measure("One two\nthree")
+        #expect(size == TextSize(words: 3, characters: 13, lines: 2))
+        #expect(await TextSize.measure("") == TextSize())
+    }
 }

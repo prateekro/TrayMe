@@ -26,6 +26,31 @@ nonisolated enum TextClassifier {
         return scheme != "mailto"
     }
 
+    /// Something a person can be reached at.
+    nonisolated enum Contact: Equatable, Sendable { case email, phone, address }
+
+    private static let contactDetector = try? NSDataDetector(
+        types: NSTextCheckingResult.CheckingType([.link, .phoneNumber, .address]).rawValue
+    )
+
+    /// Only when the whole text is one email address, phone number or street address.
+    static func contact(in text: String) -> Contact? {
+        guard text.utf8.count <= 250 else { return nil }
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.contains(where: { $0 == "@" || $0.isNumber }) else { return nil }
+        let range = NSRange(text.startIndex..., in: text)
+        guard let match = contactDetector?.firstMatch(in: text, range: range), match.range == range else { return nil }
+        switch match.resultType {
+        case .link: return match.url?.scheme == "mailto" ? .email : nil
+        case .address: return .address
+        case .phoneNumber:
+            // A long number alone is more likely an order or account number.
+            let isWritten = text.hasPrefix("+") || text.contains { " -().".contains($0) }
+            return isWritten && text.filter(\.isNumber).count >= 7 ? .phone : nil
+        default: return nil
+        }
+    }
+
     // One of these is enough on its own.
     private static let strong: [NSRegularExpression] = compile([
         #"^\s*(import\s+[\w.{*]+(\s+from\s+['"].+)?|from\s+[\w.]+\s+import\s+.+|#include\s*[<"].+|using\s+[\w.]+;|package\s+[\w.]+;?)\s*$"#,

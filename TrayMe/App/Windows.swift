@@ -15,7 +15,8 @@ final class Windows: NSObject, NSWindowDelegate {
 
     func showSettings() {
         let window = settingsWindow ?? makeWindow(
-            title: "TrayMe Settings", size: NSSize(width: 480, height: 660), SettingsView(settings: settings)
+            title: "TrayMe Settings", size: NSSize(width: 480, height: 660),
+            SettingsView(settings: settings, clipboard: clipboard)
         )
         settingsWindow = window
         bringForward(window)

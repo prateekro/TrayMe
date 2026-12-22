@@ -49,7 +49,7 @@ nonisolated enum PanelCommand: Equatable, Sendable {
     case show(Pane)
     case move(Direction)
     case open(plainText: Bool)
-    case copy, paste, delete, favorite, edit, quickLook
+    case copy, paste, delete, favorite, edit, quickLook, pin
 
     /// Returns nil when the key belongs to the text field or editor that has the keyboard.
     static func forKey(_ key: KeyPress, pane: Pane, field: PanelField?, searchIsEmpty: Bool) -> PanelCommand? {
@@ -65,6 +65,7 @@ nonisolated enum PanelCommand: Equatable, Sendable {
             case "n": return .newNote
             case "w": return .close
             case ",": return .settings
+            case "p" where pane == .notes: return .pin
             default: break
             }
         }

@@ -160,6 +160,7 @@ final class PanelModel {
         case .favorite: if let selectedClip { clipboard.toggleFavorite(selectedClip) }
         case .edit: if let selectedClip { editClip(selectedClip) }
         case .quickLook: toggleQuickLook()
+        case .pin: if let note = notes.selectedID { notes.togglePin(note) }
         }
     }
 
@@ -217,6 +218,26 @@ final class PanelModel {
     func copyClip(_ id: ClipboardItem.ID, plainText: Bool = false) {
         selectedClip = id
         notify(clipboard.copy(id, plainText: plainText) ? "Copied" : "This image is no longer available")
+    }
+
+    /// Copies the clip in another form, and keeps both.
+    func copyClip(_ id: ClipboardItem.ID, as form: TextTransform) {
+        guard let item = clipboard.item(id), item.type.isText, !item.isSecret else { return }
+        Task {
+            guard let text = await form.applied(to: item.content), let new = clipboard.addText(text) else {
+                return notify("This text can't be copied as “\(form.label)”")
+            }
+            copyClip(new)
+        }
+    }
+
+    /// Stops recording one app from now on.
+    func skipApp(_ id: String, name: String) {
+        guard !settings.excludedApps.contains(id) else { return }
+        settings.excludedApps.append(id)
+        notify("Clips from \(name) won't be recorded anymore") { [settings] in
+            settings.excludedApps.removeAll { $0 == id }
+        }
     }
 
     func copyImageText(_ item: ClipboardItem) {

@@ -55,6 +55,11 @@ struct PanelCommandTests {
             #expect(command(0, ",", command: true, field: field) == .settings)
         }
     }
+
+    @Test func pinningIsOnlyForNotes() {
+        #expect(command(0, "p", command: true, pane: .notes, field: .noteBody) == .pin)
+        #expect(command(0, "p", command: true, pane: .clipboard, field: .clipboardSearch) == nil)
+    }
 }
 
 struct PanelModelTests {
@@ -116,6 +121,26 @@ struct PanelModelTests {
         #expect(model.clipboard.item(model.selectedClip)?.content == "A")
         model.undoLast()
         #expect(model.clipboard.items.map(\.content) == ["C", "B", "A"])
+    }
+
+    @Test func copyingInAnotherFormKeepsBoth() async {
+        let model = model()
+        model.clipboard.addText("b\na")
+        model.copyClip(model.clipboard.items[0].id, as: .sortedLines)
+        #expect(await eventually { model.clipboard.items.count == 2 })
+        #expect(model.clipboard.items.map(\.content) == ["a\nb", "b\na"])
+        #expect(model.clipboard.item(model.selectedClip)?.content == "a\nb")
+        model.copyClip(model.clipboard.items[0].id, as: .prettyJSON)
+        #expect(await eventually { model.toast?.message.contains("can't") == true })
+        #expect(model.clipboard.items.count == 2)
+    }
+
+    @Test func skippingAnAppCanBeUndone() {
+        let model = model()
+        model.skipApp("com.example.chat", name: "Chat")
+        #expect(settings.excludedApps.last == "com.example.chat")
+        model.undoLast()
+        #expect(!settings.excludedApps.contains("com.example.chat"))
     }
 
     @Test func switchedOffPanesCannotOpen() {

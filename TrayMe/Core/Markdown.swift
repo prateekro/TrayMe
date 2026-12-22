@@ -58,6 +58,41 @@ nonisolated enum Markdown {
         return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 
+    /// The words without the Markdown marks. Addresses of links are kept behind their text.
+    static func plainText(_ source: String) -> String {
+        var result = ""
+        var wasInList = false
+        for block in blocks(in: source) {
+            var isInList = false
+            let text: String
+            switch block {
+            case .heading(_, let words), .paragraph(let words), .quote(let words):
+                text = plainInline(words)
+            case .bullet(let indent, let words), .task(let indent, _, let words):
+                text = String(repeating: "  ", count: indent) + "- " + plainInline(words)
+                isInList = true
+            case .numbered(let indent, let number, let words):
+                text = String(repeating: "  ", count: indent) + "\(number). " + plainInline(words)
+                isInList = true
+            case .code(let code): text = code
+            case .divider: continue
+            }
+            if !result.isEmpty { result += isInList && wasInList ? "\n" : "\n\n" }
+            result += text
+            wasInList = isInList
+        }
+        return result
+    }
+
+    private static func plainInline(_ text: String) -> String {
+        let styled = inline(text)
+        return styled.runs.map { run in
+            let words = String(styled[run.range].characters)
+            guard let link = run.link?.absoluteString, link != words else { return words }
+            return "\(words) (\(link))"
+        }.joined()
+    }
+
     private static func block(for line: String, indent: Int) -> Block? {
         let marks = line.prefix { $0 == "#" }.count
         if (1...6).contains(marks), line.dropFirst(marks).first == " " {

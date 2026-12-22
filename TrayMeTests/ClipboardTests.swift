@@ -287,4 +287,26 @@ struct ClipboardTests {
         #expect(time < .milliseconds(100))
         clipboard.flush()
     }
+
+    // MARK: Where clips come from
+
+    @Test func theSourceAppIsRemembered() {
+        let clipboard = manager(frontmost: "com.apple.finder")
+        copy("Hello")
+        clipboard.checkForChanges()
+        clipboard.flush()
+        #expect(manager().items.first?.source == "com.apple.finder")
+        let other = manager(frontmost: "com.apple.Safari")
+        copy("Hello")
+        other.checkForChanges()
+        #expect(other.items.map(\.source) == ["com.apple.Safari"])
+    }
+
+    @Test func exportsLeaveOutProtectedClips() {
+        let clipboard = manager()
+        clipboard.addText("4111 1111 1111 1111")
+        clipboard.addText("Ordinary", source: "com.apple.finder")
+        #expect(clipboard.exportEntries.map(\.text) == ["Ordinary"])
+        #expect(clipboard.exportEntries.first?.app == "Finder")
+    }
 }

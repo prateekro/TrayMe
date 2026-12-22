@@ -29,8 +29,13 @@ nonisolated struct Note: Identifiable, Codable, Hashable, Sendable {
         return line.map { String($0.prefix(60)) } ?? "New note"
     }
 
+    /// The start of the text, without the line that is already shown as the title.
     var preview: String {
-        String(content.prefix(160)).replacingOccurrences(of: "\n", with: " ")
+        var lines = content.prefix(400).split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "# \t")) }
+            .filter { !$0.isEmpty }
+        if title.isEmpty, !lines.isEmpty { lines.removeFirst() }
+        return String(lines.joined(separator: " ").prefix(100))
     }
 
     /// Title and text as one Markdown document.
@@ -48,13 +53,14 @@ nonisolated struct Note: Identifiable, Codable, Hashable, Sendable {
 }
 
 nonisolated enum NoteSort: String, CaseIterable, Sendable {
-    case modified, created, title
+    case modified, created, title, length
 
     var label: String {
         switch self {
         case .modified: "Last edited"
         case .created: "Date created"
         case .title: "Title"
+        case .length: "Length"
         }
     }
 
@@ -65,6 +71,7 @@ nonisolated enum NoteSort: String, CaseIterable, Sendable {
         case .modified: return a.modifiedDate > b.modifiedDate
         case .created: return a.createdDate > b.createdDate
         case .title: return a.displayTitle.localizedStandardCompare(b.displayTitle) == .orderedAscending
+        case .length: return a.content.utf8.count > b.content.utf8.count
         }
     }
 }

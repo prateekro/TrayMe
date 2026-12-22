@@ -45,6 +45,7 @@ struct ClipboardPane: View {
             } else if items.isEmpty {
                 emptyHint
             } else {
+                if clipboard.searchText.isEmpty, !clipboard.showsFavoritesOnly { FavoritesBar(model: model) }
                 rows(items)
             }
         }
@@ -58,7 +59,8 @@ struct ClipboardPane: View {
     @ViewBuilder
     private var emptyHint: some View {
         if !model.clipboard.searchText.isEmpty {
-            EmptyHint(symbol: "magnifyingglass", title: "No matches")
+            EmptyHint(symbol: "magnifyingglass", title: "No matches",
+                      detail: "You can also search for “images yesterday” or “from Safari”.")
         } else if model.clipboard.showsFavoritesOnly {
             EmptyHint(symbol: "star", title: "No favorites yet", detail: "Star a clip to keep it here.")
         } else {
@@ -91,6 +93,175 @@ struct ClipboardPane: View {
     }
 }
 
+/// Favorites stay one click away, however old they are.
+private struct FavoritesBar: View {
+    let model: PanelModel
+
+    var body: some View {
+        let favorites = model.clipboard.favorites
+        if !favorites.isEmpty {
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 6) {
+                    ForEach(favorites) { FavoriteChip(model: model, item: $0) }
+                }
+                .padding(.horizontal, 10)
+            }
+            .scrollIndicators(.never)
+            .frame(height: 24)
+            .padding(.bottom, 8)
+        }
+    }
+}
+
+private struct FavoriteChip: View {
+    let model: PanelModel
+    let item: ClipboardItem
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ClipIcon(model: model, item: item, size: 10)
+                .frame(width: 16, height: 16)
+                .clipShape(.rect(cornerRadius: 3))
+            Text(item.summary)
+                .font(.system(size: 12))
+                .lineLimit(1)
+                .frame(maxWidth: 140)
+                .fixedSize()
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 24)
+        .background(.primary.opacity(isHovered ? 0.1 : 0.05), in: .capsule)
+        .contentShape(.capsule)
+        .onHover { isHovered = $0 }
+        .onTapGesture {
+            model.activate(.clipboard)
+            if NSEvent.isDoubleClick {
+                model.useClip(item.id)
+            } else {
+                model.copyClip(item.id)
+            }
+        }
+        .contextMenu { ClipActions(model: model, item: item) }
+        .help(ClipDetails.text(item))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Favorite, \(item.summary)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { model.copyClip(item.id) }
+    }
+}
+
+private struct ClipIcon: View {
+    let model: PanelModel
+    let item: ClipboardItem
+    let size: Double
+
+    var body: some View {
+        if item.type == .image {
+            ClipThumbnail(url: model.clipboard.imageURL(item.id))
+        } else {
+            Image(systemName: symbol)
+                .font(.system(size: size))
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var symbol: String {
+        if item.isSecret { return "lock" }
+        return switch item.type {
+        case .text:
+            switch item.contact {
+            case .email: "envelope"
+            case .phone: "phone"
+            case .address: "mappin.and.ellipse"
+            case nil: "text.alignleft"
+            }
+        case .url: "link"
+        case .code: "chevron.left.forwardslash.chevron.right"
+        case .image: "photo"
+        case .file: item.fileURLs.count > 1 ? "doc.on.doc" : "doc"
+        }
+    }
+}
+
+/// What the pointer shows when it rests on a clip.
+private enum ClipDetails {
+    static func text(_ item: ClipboardItem) -> String {
+        let date = item.timestamp.formatted(date: .abbreviated, time: .shortened)
+        let app = item.source.flatMap { AppNames.name(of: $0) }
+        let origin = app.map { "Copied from \($0), \(date)" } ?? "Copied \(date)"
+        return item.type == .file ? "\(item.content)\n\(origin)" : origin
+    }
+}
+
+/// Everything that can be done with a clip.
+private struct ClipActions: View {
+    let model: PanelModel
+    let item: ClipboardItem
+
+    var body: some View {
+        Button("Copy") { model.copyClip(item.id) }
+        if item.hasFormatting {
+            Button("Copy as Plain Text") { model.copyClip(item.id, plainText: true) }
+        }
+        if item.recognizedText?.isEmpty == false {
+            Button("Copy Text from Image") { model.copyImageText(item) }
+        }
+        if item.type.isText, !item.isSecret {
+            Menu("Copy As") {
+                ForEach(TextTransform.groups(for: item.content), id: \.self) { group in
+                    Section {
+                        ForEach(group) { form in
+                            Button(form.label) { model.copyClip(item.id, as: form) }
+                        }
+                    }
+                }
+            }
+        }
+        if let action {
+            Button(action.title) {
+                NSWorkspace.shared.open(action.url)
+                model.closePanel()
+            }
+        }
+        if item.type == .file {
+            Button("Show in Finder") { model.editClip(item.id) }
+            if model.settings.filesEnabled {
+                Button("Add to Files") { model.addFiles(item.fileURLs) }
+            }
+        } else {
+            Button(item.type == .image ? "Edit Image…" : "Edit") { model.editClip(item.id) }
+        }
+        Button(item.isFavorite ? "Remove from Favorites" : "Add to Favorites") {
+            model.clipboard.toggleFavorite(item.id)
+        }
+        Divider()
+        if let source = item.source, let name = AppNames.name(of: source),
+           model.settings.skipsPasswordApps, !model.settings.excludedApps.contains(source) {
+            Button("Don't Record \(name)") { model.skipApp(source, name: name) }
+        }
+        Button("Delete", role: .destructive) { model.deleteClip(item.id) }
+    }
+
+    /// Opening a link, or using an email address, phone number or street address.
+    private var action: (title: String, url: URL)? {
+        let text = item.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        func url(_ start: String, allowed: CharacterSet) -> URL? {
+            text.addingPercentEncoding(withAllowedCharacters: allowed).flatMap { URL(string: start + $0) }
+        }
+        if item.type == .url {
+            guard let link = URL(string: text), link.scheme == "https" || link.scheme == "http" else { return nil }
+            return ("Open Link", link)
+        }
+        switch item.contact {
+        case .email: return url("mailto:", allowed: .urlPathAllowed).map { ("Write Email", $0) }
+        case .phone: return URL(string: "tel:" + text.filter { $0.isNumber || $0 == "+" }).map { ("Call", $0) }
+        case .address: return url("maps://?q=", allowed: .alphanumerics).map { ("Show in Maps", $0) }
+        case nil: return nil
+        }
+    }
+}
+
 private struct ClipRow: View {
     let model: PanelModel
     let item: ClipboardItem
@@ -99,7 +270,7 @@ private struct ClipRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            icon
+            ClipIcon(model: model, item: item, size: 13)
                 .frame(width: 32, height: 32)
                 .background(.primary.opacity(0.05))
                 .clipShape(.rect(cornerRadius: 6))
@@ -122,8 +293,8 @@ private struct ClipRow: View {
                 model.copyClip(item.id)
             }
         }
-        .contextMenu { menu }
-        .help(item.type == .file ? item.content : "")
+        .contextMenu { ClipActions(model: model, item: item) }
+        .help(ClipDetails.text(item))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(.isButton)
@@ -133,27 +304,6 @@ private struct ClipRow: View {
         }
         .accessibilityAction(named: "Edit") { model.editClip(item.id) }
         .accessibilityAction(named: "Delete") { model.deleteClip(item.id) }
-    }
-
-    @ViewBuilder
-    private var icon: some View {
-        if item.type == .image {
-            ClipThumbnail(url: model.clipboard.imageURL(item.id))
-        } else {
-            Image(systemName: item.isSecret ? "lock" : symbol)
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var symbol: String {
-        switch item.type {
-        case .text: "text.alignleft"
-        case .url: "link"
-        case .code: "chevron.left.forwardslash.chevron.right"
-        case .image: "photo"
-        case .file: item.fileURLs.count > 1 ? "doc.on.doc" : "doc"
-        }
     }
 
     @ViewBuilder
@@ -181,37 +331,6 @@ private struct ClipRow: View {
                     .foregroundStyle(.tertiary)
             }
         }
-    }
-
-    @ViewBuilder
-    private var menu: some View {
-        Button("Copy") { model.copyClip(item.id) }
-        if item.hasFormatting {
-            Button("Copy as Plain Text") { model.copyClip(item.id, plainText: true) }
-        }
-        if item.recognizedText?.isEmpty == false {
-            Button("Copy Text from Image") { model.copyImageText(item) }
-        }
-        if item.type == .url, let url = URL(string: item.content.trimmingCharacters(in: .whitespacesAndNewlines)),
-           url.scheme == "https" || url.scheme == "http" {
-            Button("Open Link") {
-                NSWorkspace.shared.open(url)
-                model.closePanel()
-            }
-        }
-        if item.type == .file {
-            Button("Show in Finder") { model.editClip(item.id) }
-            if model.settings.filesEnabled {
-                Button("Add to Files") { model.addFiles(item.fileURLs) }
-            }
-        } else {
-            Button(item.type == .image ? "Edit Image…" : "Edit") { model.editClip(item.id) }
-        }
-        Button(item.isFavorite ? "Remove from Favorites" : "Add to Favorites") {
-            model.clipboard.toggleFavorite(item.id)
-        }
-        Divider()
-        Button("Delete", role: .destructive) { model.deleteClip(item.id) }
     }
 
     private var accessibilityLabel: String {

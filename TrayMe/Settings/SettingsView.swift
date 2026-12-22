@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @Bindable var settings: AppSettings
+    let clipboard: ClipboardManager
 
     var body: some View {
         Form {
@@ -38,6 +39,7 @@ struct SettingsView: View {
                     LabeledContent("Keep the last", value: "\(settings.clipboardLimit) clips")
                 }
                 Toggle("Make text in copied images searchable", isOn: $settings.readsTextInImages)
+                ExportHistoryButton(clipboard: clipboard)
             }
 
             Section {
@@ -74,6 +76,39 @@ struct SettingsView: View {
     }
 
     private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+}
+
+private struct ExportHistoryButton: View {
+    let clipboard: ClipboardManager
+    @State private var error: String?
+
+    var body: some View {
+        LabeledContent {
+            Button("Export…", action: export)
+                .disabled(clipboard.items.isEmpty)
+        } label: {
+            Text("Export history")
+            if let error { Text(error) }
+        }
+    }
+
+    private func export() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Clipboard History"
+        panel.allowedContentTypes = [.commaSeparatedText, .json, .plainText]
+        panel.showsContentTypes = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let format = ClipExport.Format(rawValue: url.pathExtension.lowercased()) ?? .text
+        let entries = clipboard.exportEntries
+        Task {
+            do {
+                try await ClipExport.write(entries, as: format, to: url)
+                error = nil
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
 }
 
 private struct PercentSlider: View {
@@ -140,7 +175,7 @@ private struct ExcludedApps: View {
                 Button("Remove") { settings.excludedApps.removeAll { $0 == id } }
                     .controlSize(.small)
             } label: {
-                Text(Self.name(of: id))
+                Text(AppNames.name(of: id) ?? id)
             }
         }
         Button("Skip Another App…", action: add)
@@ -157,11 +192,6 @@ private struct ExcludedApps: View {
         where !settings.excludedApps.contains(id) {
             settings.excludedApps.append(id)
         }
-    }
-
-    private static func name(of id: String) -> String {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return id }
-        return FileManager.default.displayName(atPath: url.path)
     }
 }
 
