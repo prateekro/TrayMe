@@ -34,7 +34,7 @@ struct FilesTests {
         let files = manager()
         _ = await files.add([folder.file("a/Plan.txt", "1"), folder.file("b/Plan.txt", "2")])
         #expect(files.files.map(\.name) == ["Plan.txt", "Plan 2.txt"])
-        #expect(files.files.allSatisfy(files.isCopy))
+        #expect(files.files.allSatisfy { files.isCopy($0) })
         let again = await files.add([folder.file("c/Plan.txt", "1")])
         #expect(again.duplicates == 1)
     }

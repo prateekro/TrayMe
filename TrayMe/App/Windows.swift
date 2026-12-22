@@ -46,6 +46,7 @@ final class Windows: NSObject, NSWindowDelegate {
     }
 
     private func bringForward(_ window: NSWindow) {
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
     }
@@ -78,5 +79,15 @@ final class Windows: NSObject, NSWindowDelegate {
         guard let window = notification.object as? NSWindow else { return }
         if window === settingsWindow { settingsWindow = nil }
         editors = editors.filter { $0.value.window !== window }
+        // The window still counts as visible until this event is over.
+        Task { NSApp.stepBack() }
+    }
+}
+
+extension NSApplication {
+    /// Gives the keyboard back to the app that was used before, once TrayMe has no window left.
+    /// Without this, typing would go nowhere until another app is clicked.
+    func stepBack() {
+        if isActive, !windows.contains(where: { $0.isVisible && $0.canBecomeMain }) { hide(nil) }
     }
 }

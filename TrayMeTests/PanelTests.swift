@@ -135,6 +135,17 @@ struct PanelModelTests {
         #expect(model.clipboard.items.count == 2)
     }
 
+    /// After a drop, Space must open Quick Look and not type into the clipboard search.
+    @Test func addedFilesTakeTheKeyboard() async {
+        let model = model()
+        model.show(.clipboard)
+        #expect(model.focusRequest.field == .clipboardSearch)
+        model.addFiles([folder.file("Plan.txt", "x")])
+        #expect(model.pane == .files)
+        #expect(model.focusRequest.field == nil)
+        #expect(await eventually { model.files.file(model.selectedFile)?.name == "Plan.txt" })
+    }
+
     @Test func skippingAnAppCanBeUndone() {
         let model = model()
         model.skipApp("com.example.chat", name: "Chat")
@@ -185,12 +196,16 @@ struct LayoutTests {
 
     @Test func scrollingMustBeClearlyMeant() {
         var gesture = ScrollGesture()
-        #expect(!gesture.update(delta: 12, isAtEdge: true, time: 0))
-        #expect(gesture.update(delta: 12, isAtEdge: true, time: 0.1))
-        #expect(!gesture.update(delta: 12, isAtEdge: true, time: 0.2))
-        #expect(!gesture.update(delta: 12, isAtEdge: true, time: 5))
-        #expect(!gesture.update(delta: 100, isAtEdge: false, time: 5.1))
-        #expect(!gesture.update(delta: -30, isAtEdge: true, time: 5.2))
+        // #expect can't call a function that changes a value, so it goes through this one.
+        func update(_ delta: Double, isAtEdge: Bool = true, at time: Double) -> Bool {
+            gesture.update(delta: delta, isAtEdge: isAtEdge, time: time)
+        }
+        #expect(!update(12, at: 0))
+        #expect(update(12, at: 0.1))
+        #expect(!update(12, at: 0.2))
+        #expect(!update(12, at: 5))
+        #expect(!update(100, isAtEdge: false, at: 5.1))
+        #expect(!update(-30, at: 5.2))
     }
 
     @Test func settingsAreRemembered() {

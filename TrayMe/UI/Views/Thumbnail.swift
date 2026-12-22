@@ -27,9 +27,17 @@ final class ThumbnailCache {
         return image
     }
 
+    func cachedFilePreview(_ url: URL, version: Date) -> CGImage? {
+        cache.object(forKey: fileKey(url, version))?.image
+    }
+
+    private func fileKey(_ url: URL, _ version: Date) -> NSString {
+        "\(version.timeIntervalSinceReferenceDate) \(url.path)" as NSString
+    }
+
     /// `version` changes each time the panel opens, so edited files get a new preview.
     func filePreview(_ url: URL, size: Int, version: Date) async -> CGImage? {
-        let name = "\(version.timeIntervalSinceReferenceDate) \(url.path)" as NSString
+        let name = fileKey(url, version)
         if let entry = cache.object(forKey: name) { return entry.image }
         let request = QLThumbnailGenerator.Request(
             fileAt: url, size: CGSize(width: size / 2, height: size / 2), scale: 2, representationTypes: .all
@@ -81,14 +89,13 @@ struct FileThumbnail: View {
         let version: Date
     }
 
-
     let file: FileItem
     let version: Date
     @State private var image: CGImage?
 
     var body: some View {
         ZStack {
-            if let image {
+            if let image = image ?? ThumbnailCache.shared.cachedFilePreview(file.url, version: version) {
                 Image(decorative: image, scale: 2)
                     .resizable()
                     .aspectRatio(contentMode: .fit)

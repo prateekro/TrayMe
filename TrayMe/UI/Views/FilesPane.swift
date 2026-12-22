@@ -161,6 +161,9 @@ private struct FileCard: View {
         .onDrag {
             model.selectedFile = file.id
             return NSItemProvider(object: file.url as NSURL)
+        } preview: {
+            FileThumbnail(file: file, version: model.now)
+                .frame(width: 72, height: 56)
         }
         .contextMenu { menu }
         .help(details)

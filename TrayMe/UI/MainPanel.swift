@@ -27,6 +27,7 @@ final class MainPanel: NSPanel {
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         hidesOnDeactivate = false
+        canHide = false
         isReleasedWhenClosed = false
         animationBehavior = .none
         backgroundColor = .clear
@@ -67,6 +68,7 @@ final class MainPanel: NSPanel {
         }
         isShown = true
         generation += 1
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         let target = targetFrame()
         model.panelWillShow(pane: pane)
 
@@ -95,6 +97,8 @@ final class MainPanel: NSPanel {
         let current = generation
         stopWatching()
         model.panelWillHide()
+        // Later, because the panel often closes to make room for a window that is about to open.
+        Task { NSApp.stepBack() }
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.12
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)

@@ -56,7 +56,7 @@ struct NotesTests {
         let id = notes.create()
         notes.edit(id, title: "Keep me")
         let undo = notes.delete(id)
-        #expect(notes.notes.allSatisfy(\.isEmpty))
+        #expect(notes.notes.allSatisfy { $0.isEmpty })
         undo?()
         #expect(notes.notes.map(\.title) == ["Keep me"])
         #expect(notes.selectedID == id)

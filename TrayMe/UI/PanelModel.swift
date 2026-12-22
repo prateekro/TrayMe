@@ -288,7 +288,7 @@ final class PanelModel {
 
     func addFiles(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
-        pane = .files
+        activate(.files)
         Task {
             let outcome = await files.add(urls)
             if outcome.added > 0 { selectedFile = files.files.first?.id }
