@@ -1,0 +1,10 @@
+.DS_Store
+
+# Xcode
+xcuserdata/
+DerivedData/
+build/
+*.xcresult
+
+# Old plans and notes, kept on this Mac only
+local-docs/
