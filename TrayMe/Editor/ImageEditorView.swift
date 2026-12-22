@@ -11,10 +11,10 @@ struct ImageEditorView: View {
     var body: some View {
         VStack(spacing: 0) {
             toolbar
+            styleBar
             Divider()
             HStack(spacing: 0) {
                 EditorCanvas(editor: editor)
-                    .padding(16)
                     .background(.quinary)
                 if showsAdjustments {
                     Divider()
@@ -25,6 +25,7 @@ struct ImageEditorView: View {
             Divider()
             footer
         }
+        .frame(minWidth: 760, minHeight: 460)
         .onDeleteCommand { editor.deleteSelection() }
         .onExitCommand {
             if editor.crop != nil {
@@ -44,15 +45,6 @@ struct ImageEditorView: View {
                 ForEach(EditorModel.Tool.allCases) { tool in
                     IconButton(tool.label, symbol: tool.symbol, isOn: editor.tool == tool) { editor.tool = tool }
                 }
-                separator
-                ColorPicker("Color", selection: colorBinding, supportsOpacity: false)
-                    .labelsHidden()
-                    .help("Color")
-                Slider(value: $editor.size, in: 1...20)
-                    .frame(width: 80)
-                    .controlSize(.small)
-                    .help("Size")
-                    .accessibilityLabel("Size")
             } else {
                 cropControls
             }
@@ -77,12 +69,68 @@ struct ImageEditorView: View {
                 }
             IconButton("Colors", symbol: "slider.horizontal.3", isOn: showsAdjustments) { showsAdjustments.toggle() }
         }
-        .padding(8)
+        .padding([.horizontal, .top], 8)
         .disabled(editor.isBusy)
     }
 
-    private var separator: some View {
-        Divider().frame(height: 16).padding(.horizontal, 6)
+    /// Shows only what the current tool can use, or one line about what it does.
+    private var styleBar: some View {
+        HStack(spacing: 6) {
+            if editor.crop != nil {
+                hint("Drag to choose the part to keep.")
+            } else {
+                if let shape = editor.styledShape { styleControls(for: shape) }
+                hint(editor.styledShape == nil || editor.tool == .text ? editor.tool.hint : "")
+                Spacer(minLength: 0)
+                if editor.tool == .erase {
+                    Button("Remove All Marks") { editor.clearMarks() }
+                        .controlSize(.small)
+                        .disabled(editor.document.marks.isEmpty)
+                }
+                if editor.selection != nil {
+                    IconButton("Delete Mark", symbol: "trash") { editor.deleteSelection() }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 24)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .disabled(editor.isBusy)
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private func styleControls(for shape: ImageMark.Shape) -> some View {
+        ForEach(EditorModel.swatches) { swatch in
+            SwatchButton(swatch: swatch, isOn: editor.color == swatch.color) { editor.color = swatch.color }
+        }
+        ColorPicker("More Colors", selection: colorBinding, supportsOpacity: false)
+            .labelsHidden()
+            .help("More Colors")
+        if shape != .highlight {
+            Slider(value: $editor.size, in: 1...20)
+                .frame(width: 90)
+                .controlSize(.small)
+                .help("Size")
+                .accessibilityLabel("Size")
+                .padding(.horizontal, 6)
+        }
+        if case .text = shape {
+            IconButton("Bold", symbol: "bold", isOn: editor.textStyle.isBold) { editor.textStyle.isBold.toggle() }
+            IconButton("Italic", symbol: "italic", isOn: editor.textStyle.isItalic) {
+                editor.textStyle.isItalic.toggle()
+            }
+            IconButton("Background", symbol: "a.square.fill", isOn: editor.textStyle.hasBackground) {
+                editor.textStyle.hasBackground.toggle()
+            }
+        }
     }
 
     private var cropControls: some View {
@@ -123,6 +171,11 @@ struct ImageEditorView: View {
             Button("Redo", systemImage: "arrow.uturn.forward") { editor.redo() }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
                 .disabled(!editor.canRedo || editor.textDraft != nil)
+            Button("Revert to Original", systemImage: "arrow.counterclockwise.circle") { editor.revert() }
+                .disabled(!editor.canRevert || editor.textDraft != nil)
+                .help("Revert to Original")
+            zoomControls
+                .padding(.horizontal, 6)
             Text("\(editor.document.image.width) × \(editor.document.image.height)")
                 .font(.system(size: 12))
                 .monospacedDigit()
@@ -158,6 +211,26 @@ struct ImageEditorView: View {
         .disabled(editor.isBusy || editor.crop != nil)
     }
 
+    private var zoomControls: some View {
+        HStack(spacing: 0) {
+            IconButton("Zoom Out", symbol: "minus.magnifyingglass") { editor.zoomOut() }
+                .keyboardShortcut("-")
+            Button { editor.zoom(to: 1) } label: {
+                Text(editor.zoom == 1 ? "Fit" : editor.zoom.formatted(.percent.precision(.fractionLength(0))))
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 40, height: 24)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("0")
+            .help("Fit in the Window")
+            IconButton("Zoom In", symbol: "plus.magnifyingglass") { editor.zoomIn() }
+                .keyboardShortcut("=")
+        }
+    }
+
     private func export() {
         Task {
             guard let png = await editor.pngData() else { return editor.say("The image couldn't be exported") }
@@ -175,35 +248,86 @@ struct ImageEditorView: View {
     }
 }
 
+private struct SwatchButton: View {
+    let swatch: EditorModel.Swatch
+    let isOn: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Circle()
+                .fill(Color(.sRGB, red: swatch.color.red, green: swatch.color.green, blue: swatch.color.blue))
+                .strokeBorder(.primary.opacity(0.25), lineWidth: 0.5)
+                .frame(width: 14, height: 14)
+                .padding(3)
+                .overlay { if isOn { Circle().strokeBorder(.tint, lineWidth: 1.5) } }
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(swatch.name)
+        .accessibilityLabel(swatch.name)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
 // MARK: - Canvas
 
 private struct EditorCanvas: View {
     @Bindable var editor: EditorModel
     @State private var isPressed = false
+    @State private var pinchStart: Double?
     @State private var cropDrag: (start: CGPoint, box: CGRect?)?
     @FocusState private var isTyping: Bool
 
     var body: some View {
         GeometryReader { proxy in
-            let frame = Self.fit(editor.document.size, in: proxy.size)
-            ZStack(alignment: .topLeading) {
-                if let preview = editor.preview {
-                    Image(decorative: preview, scale: 1)
-                        .resizable()
-                        .interpolation(.high)
-                }
-                Canvas { context, size in
-                    context.withCGContext { cg in draw(in: cg, size: size) }
-                }
-                .accessibilityElement()
-                .accessibilityLabel("Image with \(editor.document.marks.count) marks")
-                if let draft = editor.textDraft { textField(draft, area: frame.size) }
-                if let crop = editor.crop { CropOverlay(box: crop) }
+            ScrollView([.horizontal, .vertical]) {
+                image(Self.fit(editor.document.size, in: proxy.size, zoom: editor.zoom))
+                    .padding(Self.margin)
+                    .frame(minWidth: proxy.size.width, minHeight: proxy.size.height)
             }
-            .frame(width: frame.width, height: frame.height)
-            .contentShape(.rect)
-            .gesture(pointer(area: frame.size))
-            .offset(x: frame.minX, y: frame.minY)
+            .scrollIndicators(editor.zoom > 1 ? .automatic : .never)
+            .scrollBounceBehavior(.basedOnSize, axes: [.horizontal, .vertical])
+            .defaultScrollAnchor(.center)
+        }
+        .simultaneousGesture(
+            MagnifyGesture()
+                .onChanged { pinch in
+                    let start = pinchStart ?? editor.zoom
+                    pinchStart = start
+                    editor.zoom(to: start * pinch.magnification)
+                }
+                .onEnded { _ in pinchStart = nil }
+        )
+    }
+
+    private func image(_ size: CGSize) -> some View {
+        ZStack(alignment: .topLeading) {
+            if let preview = editor.preview {
+                Image(decorative: preview, scale: 1)
+                    .resizable()
+                    .interpolation(.high)
+            }
+            Canvas { context, size in
+                context.withCGContext { cg in draw(in: cg, size: size) }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Image with \(editor.document.marks.count) marks")
+            if let draft = editor.textDraft { textField(draft, area: size) }
+            if let crop = editor.crop { CropOverlay(box: crop) }
+        }
+        .frame(width: size.width, height: size.height)
+        .contentShape(.rect)
+        .pointerStyle(pointerStyle)
+        .gesture(pointer(area: size))
+    }
+
+    private var pointerStyle: PointerStyle {
+        if editor.crop != nil { return .rectSelection }
+        return switch editor.tool {
+        case .select: .default
+        case .text: .horizontalText
+        case .pen, .line, .arrow, .rectangle, .ellipse, .highlight, .redact, .erase: .rectSelection
         }
     }
 
@@ -212,6 +336,12 @@ private struct EditorCanvas: View {
             mark.draw(in: context, area: size)
         }
         editor.draft?.draw(in: context, area: size)
+        if let typed = editor.textDraft {
+            // The letters come from the text field, which lies on top.
+            var mark = typed.mark
+            mark.shape = .text(typed.text)
+            mark.drawTextBackground(in: context, area: size)
+        }
         if let mark = editor.document.marks.first(where: { $0.id == editor.selection }), editor.textDraft == nil {
             context.setStrokeColor(NSColor.controlAccentColor.cgColor)
             context.setLineWidth(1.5)
@@ -227,9 +357,13 @@ private struct EditorCanvas: View {
         return TextField("Label", text: Binding(
             get: { editor.textDraft?.text ?? "" },
             set: { editor.textDraft?.text = $0 }
-        ), prompt: Text("Text").foregroundStyle(color.opacity(0.45)))
+        ), prompt: Text(verbatim: ""))
         .textFieldStyle(.plain)
-        .font(.system(size: fontSize, weight: .bold))
+        .background(alignment: .leading) {
+            if draft.text.isEmpty { Text("Text").opacity(0.45).accessibilityHidden(true) }
+        }
+        .font(.system(size: fontSize, weight: draft.mark.textStyle.isBold ? .bold : .regular))
+        .italic(draft.mark.textStyle.isItalic)
         .foregroundStyle(color)
         .focused($isTyping)
         .onSubmit { editor.commitText() }
@@ -285,13 +419,14 @@ private struct EditorCanvas: View {
         CGPoint(x: min(max(point.x / max(area.width, 1), 0), 1), y: min(max(point.y / max(area.height, 1), 0), 1))
     }
 
-    /// The largest centered frame that keeps the proportions. Small images are not enlarged.
-    private static func fit(_ image: CGSize, in area: CGSize) -> CGRect {
-        guard image.width > 0, image.height > 0, area.width > 0, area.height > 0 else { return .zero }
-        let scale = min(area.width / image.width, area.height / image.height, 1)
-        let size = CGSize(width: image.width * scale, height: image.height * scale)
-        return CGRect(x: (area.width - size.width) / 2, y: (area.height - size.height) / 2,
-                      width: size.width, height: size.height)
+    private static let margin = 16.0
+
+    /// The largest size that keeps the proportions, times the zoom. Small images are only enlarged by zooming.
+    private static func fit(_ image: CGSize, in area: CGSize, zoom: Double) -> CGSize {
+        let width = area.width - margin * 2, height = area.height - margin * 2
+        guard image.width > 0, image.height > 0, width > 0, height > 0 else { return .zero }
+        let scale = min(width / image.width, height / image.height, 1) * zoom
+        return CGSize(width: image.width * scale, height: image.height * scale)
     }
 }
 
@@ -321,10 +456,11 @@ private struct AdjustmentsView: View {
             slider("Brightness", $editor.look.brightness)
             slider("Contrast", $editor.look.contrast)
             slider("Saturation", $editor.look.saturation)
+            slider("Sharpness", $editor.look.sharpness, in: 0...1)
             Picker("Filter", selection: $editor.look.filter) {
                 ForEach(Look.Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
-            Button("Reset") { editor.look = Look() }
+            Button("Reset All") { editor.look = Look() }
                 .disabled(editor.look == Look())
             Spacer()
         }
@@ -333,10 +469,21 @@ private struct AdjustmentsView: View {
         .disabled(editor.isBusy)
     }
 
-    private func slider(_ title: String, _ value: Binding<Double>) -> some View {
+    private func slider(_ title: String, _ value: Binding<Double>, in range: ClosedRange<Double> = -1...1) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-            Slider(value: value, in: -1...1) { editor.lookIsChanging($0) }
+            HStack {
+                Text(title)
+                Spacer()
+                let shown = Int((value.wrappedValue * 100).rounded())
+                Button(shown > 0 ? "+\(shown)" : "\(shown)") { value.wrappedValue = 0 }
+                    .buttonStyle(.plain)
+                    .monospacedDigit()
+                    .foregroundStyle(shown == 0 ? .tertiary : .secondary)
+                    .disabled(value.wrappedValue == 0)
+                    .help("Reset \(title)")
+                    .accessibilityLabel("Reset \(title)")
+            }
+            Slider(value: value, in: range) { editor.lookIsChanging($0) }
                 .controlSize(.small)
                 .accessibilityLabel(title)
         }
@@ -361,14 +508,14 @@ private struct ResizeView: View {
 
     var body: some View {
         Form {
-            TextField("Width", value: Binding(get: { width }, set: setWidth), format: .number.grouping(.never))
-            TextField("Height", value: Binding(get: { height }, set: setHeight), format: .number.grouping(.never))
+            TextField("Width (px)", value: Binding(get: { width }, set: setWidth), format: .number.grouping(.never))
+            TextField("Height (px)", value: Binding(get: { height }, set: setHeight), format: .number.grouping(.never))
             Toggle("Keep proportions", isOn: $keepsShape)
             Button("Resize") { resize(width, height) }
                 .keyboardShortcut(.defaultAction)
                 .disabled(!Self.range.contains(width) || !Self.range.contains(height))
         }
-        .frame(width: 180)
+        .frame(width: 200)
         .padding(14)
     }
 

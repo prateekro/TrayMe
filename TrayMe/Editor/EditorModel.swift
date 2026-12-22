@@ -41,6 +41,17 @@ final class EditorModel {
             }
         }
 
+        /// Said only where the tool doesn't explain itself.
+        var hint: String {
+            switch self {
+            case .select: "Click a mark to select it, then drag to move it. Double-click text to edit it."
+            case .text: "Click where the text should start. Press Return when you're done."
+            case .redact: "Drag over what should be hidden. It can't be read back from the copy."
+            case .erase: "Click a mark, or drag over several, to remove them."
+            case .pen, .line, .arrow, .rectangle, .ellipse, .highlight: ""
+            }
+        }
+
         var shape: ImageMark.Shape? {
             switch self {
             case .pen: .pen
@@ -76,29 +87,52 @@ final class EditorModel {
             selection = nil
         }
     }
-    var color = ImageMark.Color(red: 0.93, green: 0.2, blue: 0.18)
-    var size = 4.0
+    // The style of the next mark. Changing it also changes the selected mark, or the text being typed.
+    var color = EditorModel.swatches[0].color { didSet { restyle("color") { $0.color = color } } }
+    var size = 4.0 { didSet { restyle("size") { $0.size = size } } }
+    var textStyle = ImageMark.TextStyle() { didSet { restyle("text") { $0.textStyle = textStyle } } }
     private(set) var draft: ImageMark?
     var textDraft: TextDraft?
     var selection: ImageMark.ID?
+    /// 1 fits the image in the window.
+    private(set) var zoom = 1.0
     /// The part to keep while cropping, in shares of the image. Nil when not cropping.
     var crop: CGRect?
     var cropRatio: Double? { didSet { fitCropToRatio() } }
 
     @ObservationIgnored let dpi: Double
+    @ObservationIgnored private let original: EditorDocument
     @ObservationIgnored private var saved: EditorDocument
     @ObservationIgnored private var isRendering = false
     @ObservationIgnored private var needsRender = false
     @ObservationIgnored private var moveStart: (mark: ImageMark, point: CGPoint)?
     @ObservationIgnored private var lookStart: EditorDocument?
+    @ObservationIgnored private var lastRestyle: (key: String, time: ContinuousClock.Instant)?
+    @ObservationIgnored private var renderedLimit = EditorModel.previewPixels
     @ObservationIgnored private var messageTask: Task<Void, Never>?
 
+    nonisolated struct Swatch: Identifiable, Sendable {
+        let name: String
+        let color: ImageMark.Color
+        var id: String { name }
+    }
+
+    static let swatches = [
+        Swatch(name: "Red", color: .init(red: 0.93, green: 0.2, blue: 0.18)),
+        Swatch(name: "Yellow", color: .init(red: 1, green: 0.8, blue: 0)),
+        Swatch(name: "Green", color: .init(red: 0.2, green: 0.72, blue: 0.35)),
+        Swatch(name: "Blue", color: .init(red: 0, green: 0.48, blue: 1)),
+        Swatch(name: "Black", color: .black),
+        Swatch(name: "White", color: .white)
+    ]
+    static let zoomSteps = [1.0, 1.5, 2, 3, 4]
     static let previewPixels = 1_800
     private static let maxUndo = 50
 
     init(image: CGImage, dpi: Double = 72) {
         let document = EditorDocument(image: image)
         self.document = document
+        self.original = document
         self.saved = document
         self.dpi = dpi
         updatePreview()
@@ -123,12 +157,22 @@ final class EditorModel {
         restore(next)
     }
 
+    var canRevert: Bool { document != original && !isBusy }
+
+    /// Goes back to the image as it was opened. This can be undone too.
+    func revert() {
+        guard canRevert else { return }
+        remember(document)
+        restore(original)
+    }
+
     private func restore(_ other: EditorDocument) {
         let mustRender = other.image !== document.image || other.look != document.look
         document = other
         selection = nil
         textDraft = nil
         crop = nil
+        lastRestyle = nil
         if mustRender { updatePreview() }
     }
 
@@ -136,6 +180,7 @@ final class EditorModel {
         undoStack.append(old)
         if undoStack.count > Self.maxUndo { undoStack.removeFirst() }
         redoStack = []
+        lastRestyle = nil
     }
 
     private func change(_ edit: (inout EditorDocument) -> Void) {
@@ -143,6 +188,58 @@ final class EditorModel {
         edit(&document)
         if document != old { remember(old) }
     }
+
+    // MARK: Style
+
+    var selectedMark: ImageMark? { document.marks.first { $0.id == selection } }
+
+    /// The kind of mark that the style controls act on now. Nil when there is nothing to style.
+    var styledShape: ImageMark.Shape? {
+        if textDraft != nil || tool == .text { return .text("") }
+        let shape = tool == .select ? selectedMark?.shape : tool.shape
+        return shape == .redaction ? nil : shape
+    }
+
+    /// Dragging a slider or picking a color sends many small changes. They become one undo step.
+    private func restyle(_ key: String, _ edit: (inout ImageMark) -> Void) {
+        if textDraft != nil {
+            edit(&textDraft!.mark)
+            return
+        }
+        guard let index = document.marks.firstIndex(where: { $0.id == selection }) else { return }
+        let old = document
+        edit(&document.marks[index])
+        guard document != old else { return }
+        let time = ContinuousClock.now
+        if let last = lastRestyle, last.key == key, time - last.time < .seconds(1) {
+            lastRestyle = (key, time)
+        } else {
+            remember(old)
+            lastRestyle = (key, time)
+        }
+    }
+
+    /// Shows the style of a mark in the controls.
+    private func select(_ mark: ImageMark?) {
+        selection = mark?.id
+        guard let mark else { return }
+        color = mark.color
+        size = mark.size
+        textStyle = mark.textStyle
+    }
+
+    // MARK: Zoom
+
+    func zoom(to value: Double) {
+        zoom = min(max(value, Self.zoomSteps[0]), Self.zoomSteps[Self.zoomSteps.count - 1])
+        if previewLimit != renderedLimit { updatePreview() }
+    }
+
+    func zoomIn() { zoom(to: Self.zoomSteps.first { $0 > zoom + 0.01 } ?? zoom) }
+    func zoomOut() { zoom(to: Self.zoomSteps.last { $0 < zoom - 0.01 } ?? zoom) }
+
+    /// Zoomed in, more of the image's own pixels are needed to stay sharp.
+    private var previewLimit: Int { Self.previewPixels * (zoom > 1.2 ? 2 : 1) }
 
     // MARK: Pointer
 
@@ -155,7 +252,7 @@ final class EditorModel {
         switch tool {
         case .select:
             let hit = mark(at: point, area: area)
-            selection = hit?.id
+            select(hit)
             moveStart = hit.map { ($0, point) }
             if isDoubleClick, let hit, case .text(let text) = hit.shape {
                 moveStart = nil
@@ -168,7 +265,7 @@ final class EditorModel {
             // The click is the middle of the line, moved up if the line would leave the image.
             let line = ImageMark.lineHeight(ImageMark.fontSize(size, in: area)) / area.height
             let origin = CGPoint(x: point.x, y: max(0, min(point.y - line / 2, 1 - line)))
-            let mark = ImageMark(shape: .text(""), points: [origin], color: color, size: size)
+            let mark = ImageMark(shape: .text(""), points: [origin], color: color, size: size, textStyle: textStyle)
             textDraft = TextDraft(mark: mark, text: "", isExisting: false)
         case .pen, .line, .arrow, .rectangle, .ellipse, .highlight, .redact:
             guard let shape = tool.shape else { return }
@@ -246,6 +343,7 @@ final class EditorModel {
                 if isEmpty {
                     document.marks.remove(at: index)
                 } else {
+                    document.marks[index] = draft.mark
                     document.marks[index].shape = .text(text)
                 }
             } else if !isEmpty {
@@ -286,7 +384,8 @@ final class EditorModel {
         Task {
             while needsRender {
                 needsRender = false
-                preview = await EditorRenderer.preview(document, maxPixels: Self.previewPixels)
+                renderedLimit = previewLimit
+                preview = await EditorRenderer.preview(document, maxPixels: renderedLimit)
             }
             isRendering = false
         }

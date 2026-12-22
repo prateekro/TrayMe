@@ -167,4 +167,101 @@ struct EditorTests {
         let moved = CropGeometry.moved(square, dx: 5, dy: 5)
         #expect(moved == CGRect(x: 0.5, y: 0, width: 0.5, height: 1))
     }
+
+    @Test func theStyleControlsChangeTheSelectedMark() {
+        let editor = EditorModel(image: corners)
+        let area = CGSize(width: 400, height: 200)
+        editor.tool = .rectangle
+        editor.pointerDown(CGPoint(x: 0.1, y: 0.1), area: area)
+        editor.pointerMoved(CGPoint(x: 0.5, y: 0.5), area: area)
+        editor.pointerUp(CGPoint(x: 0.5, y: 0.5), area: area)
+        let before = editor.document
+        editor.tool = .select
+        editor.color = .black
+        #expect(editor.document == before)
+        editor.pointerDown(CGPoint(x: 0.3, y: 0.3), area: area)
+        editor.pointerUp(CGPoint(x: 0.3, y: 0.3), area: area)
+        // Selecting shows the style of the mark and changes nothing.
+        #expect(editor.color == EditorModel.swatches[0].color)
+        #expect(editor.document == before)
+        for size in stride(from: 5.0, to: 15, by: 1) { editor.size = size }
+        #expect(editor.document.marks[0].size == 14)
+        #expect(editor.undoStack.count == 2)
+        editor.undo()
+        #expect(editor.document == before)
+    }
+
+    @Test func editedTextTakesTheNewStyle() {
+        let editor = EditorModel(image: corners)
+        let area = CGSize(width: 400, height: 200)
+        editor.tool = .text
+        editor.pointerDown(CGPoint(x: 0.2, y: 0.5), area: area)
+        editor.textDraft?.text = "Label"
+        editor.commitText()
+        editor.tool = .select
+        editor.pointerDown(CGPoint(x: 0.21, y: 0.5), area: area, isDoubleClick: true)
+        #expect(editor.textDraft?.isExisting == true)
+        editor.textStyle.isItalic = true
+        editor.color = .black
+        editor.commitText()
+        #expect(editor.document.marks.count == 1)
+        #expect(editor.document.marks[0].textStyle.isItalic)
+        #expect(editor.document.marks[0].color == .black)
+    }
+
+    @Test func aBackgroundIsDrawnBehindText() {
+        var mark = ImageMark(shape: .text("W"), points: [CGPoint(x: 0.3, y: 0.3)], color: .black, size: 10)
+        let blue = TestImage.solid(400, 200, (0, 0, 255))
+        let box = mark.bounds(in: CGSize(width: 400, height: 200))
+        let plain = EditorRenderer.flatten(EditorDocument(image: blue, marks: [mark]))!
+        #expect(TestImage.pixel(plain, Int(box.minX) - 4, Int(box.midY)) == [0, 0, 255])
+        mark.textStyle.hasBackground = true
+        let filled = EditorRenderer.flatten(EditorDocument(image: blue, marks: [mark]))!
+        #expect(TestImage.pixel(filled, Int(box.minX) - 4, Int(box.midY))[0] > 200)
+        #expect(TestImage.pixel(filled, 10, 10) == [0, 0, 255])
+    }
+
+    @Test func revertingCanBeUndone() async {
+        let editor = EditorModel(image: corners)
+        #expect(!editor.canRevert)
+        await editor.apply(.rotateRight)?.value
+        editor.look.filter = .mono
+        editor.revert()
+        #expect(editor.document.image === corners)
+        #expect(!editor.hasUnsavedChanges)
+        editor.undo()
+        #expect(editor.document.image.width == 20)
+        #expect(editor.look.filter == .mono)
+    }
+
+    @Test func zoomStopsAtItsLimits() {
+        let editor = EditorModel(image: corners)
+        editor.zoomOut()
+        #expect(editor.zoom == 1)
+        editor.zoomIn()
+        #expect(editor.zoom == 1.5)
+        editor.zoom(to: 2.4)
+        editor.zoomOut()
+        #expect(editor.zoom == 2)
+        for _ in 0..<9 { editor.zoomIn() }
+        #expect(editor.zoom == 4)
+    }
+
+    @Test func sharpeningKeepsFlatAreasAndEdges() {
+        let edge = TestImage.make(width: 200, height: 100) { x, _ in x < 100 ? (80, 80, 80) : (170, 170, 170) }
+        let image = EditorRenderer.flatten(EditorDocument(image: edge, look: Look(sharpness: 1)))!
+        #expect((image.width, image.height) == (200, 100))
+        for x in [0, 40, 199] { #expect(abs(TestImage.pixel(image, x, 0)[0] - (x < 100 ? 80 : 170)) <= 2) }
+        #expect(TestImage.pixel(image, 100, 50)[0] > 175)
+        #expect(TestImage.pixel(image, 99, 50)[0] < 75)
+    }
+
+    @Test func everyFilterWorks() {
+        let brown = TestImage.solid(20, 20, (180, 120, 60))
+        for filter in Look.Filter.allCases where filter != .none {
+            let image = EditorRenderer.flatten(EditorDocument(image: brown, look: Look(filter: filter)))
+            #expect(image != nil)
+            #expect(image.map { TestImage.pixel($0, 5, 5) } != [180, 120, 60])
+        }
+    }
 }

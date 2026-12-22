@@ -16,10 +16,20 @@ nonisolated struct ImageMark: Identifiable, Equatable, Sendable {
         var red, green, blue: Double
 
         static let black = Color(red: 0, green: 0, blue: 0)
+        static let white = Color(red: 1, green: 1, blue: 1)
 
         func cgColor(alpha: Double = 1) -> CGColor {
             CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
         }
+
+        var isLight: Bool { 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.5 }
+    }
+
+    nonisolated struct TextStyle: Equatable, Sendable {
+        var isBold = true
+        var isItalic = false
+        /// A box behind the letters, so they can be read on any image.
+        var hasBackground = false
     }
 
     let id: UUID
@@ -29,13 +39,16 @@ nonisolated struct ImageMark: Identifiable, Equatable, Sendable {
     var color: Color
     /// From 1 to 20. Drives the line width, or the letter size of text.
     var size: Double
+    var textStyle: TextStyle
 
-    init(id: UUID = UUID(), shape: Shape, points: [CGPoint], color: Color, size: Double) {
+    init(id: UUID = UUID(), shape: Shape, points: [CGPoint], color: Color, size: Double,
+         textStyle: TextStyle = TextStyle()) {
         self.id = id
         self.shape = shape
         self.points = points
         self.color = color
         self.size = size
+        self.textStyle = textStyle
     }
 
     // MARK: Geometry
@@ -95,7 +108,7 @@ nonisolated struct ImageMark: Identifiable, Equatable, Sendable {
         switch shape {
         case .text(let text):
             guard let origin = scaled(area).first else { return .zero }
-            let lines = Self.lines(text, fontSize: Self.fontSize(size, in: area), color: color.cgColor())
+            let lines = lines(text, fontSize: Self.fontSize(size, in: area))
             let width = lines.map { CTLineGetTypographicBounds($0, nil, nil, nil) }.max() ?? 0
             let height = Double(lines.count) * Self.lineHeight(Self.fontSize(size, in: area))
             return CGRect(x: origin.x, y: origin.y, width: width, height: height)
@@ -176,20 +189,38 @@ nonisolated struct ImageMark: Identifiable, Equatable, Sendable {
     private func drawText(_ text: String, in context: CGContext, area: CGSize) {
         guard let origin = scaled(area).first else { return }
         let fontSize = Self.fontSize(size, in: area)
+        drawTextBackground(in: context, area: area)
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-        for (index, line) in Self.lines(text, fontSize: fontSize, color: color.cgColor()).enumerated() {
+        for (index, line) in lines(text, fontSize: fontSize).enumerated() {
             let top = origin.y + Double(index) * Self.lineHeight(fontSize)
             context.textPosition = CGPoint(x: origin.x, y: top + fontSize * 0.95)
             CTLineDraw(line, context)
         }
     }
 
+    func drawTextBackground(in context: CGContext, area: CGSize) {
+        guard textStyle.hasBackground, case .text(let text) = shape, !text.isEmpty else { return }
+        let fontSize = Self.fontSize(size, in: area)
+        let box = bounds(in: area).insetBy(dx: -fontSize * 0.3, dy: -fontSize * 0.1)
+        let radius = min(fontSize * 0.25, box.width / 2, box.height / 2)
+        context.setFillColor(color.isLight ? Color.black.cgColor(alpha: 0.7) : Color.white.cgColor(alpha: 0.9))
+        context.addPath(CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        context.fillPath()
+    }
+
     static func lineHeight(_ fontSize: Double) -> Double { fontSize * 1.2 }
 
-    private static func lines(_ text: String, fontSize: Double, color: CGColor) -> [CTLine] {
-        let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, fontSize, nil)
-            ?? CTFontCreateWithName("Helvetica-Bold" as CFString, fontSize, nil)
-        let attributes = [kCTFontAttributeName: font, kCTForegroundColorAttributeName: color] as CFDictionary
+    private func font(_ fontSize: Double) -> CTFont {
+        let font = CTFontCreateUIFontForLanguage(textStyle.isBold ? .emphasizedSystem : .system, fontSize, nil)
+            ?? CTFontCreateWithName((textStyle.isBold ? "Helvetica-Bold" : "Helvetica") as CFString, fontSize, nil)
+        guard textStyle.isItalic else { return font }
+        return CTFontCreateCopyWithSymbolicTraits(font, fontSize, nil, .traitItalic, .traitItalic) ?? font
+    }
+
+    private func lines(_ text: String, fontSize: Double) -> [CTLine] {
+        let attributes = [
+            kCTFontAttributeName: font(fontSize), kCTForegroundColorAttributeName: color.cgColor()
+        ] as CFDictionary
         return text.split(separator: "\n", omittingEmptySubsequences: false).map { part in
             CTLineCreateWithAttributedString(
                 CFAttributedStringCreate(nil, String(part) as CFString, attributes)

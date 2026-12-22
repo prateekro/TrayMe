@@ -23,18 +23,24 @@ nonisolated struct Look: Equatable, Sendable {
         case mono = "Mono", noir = "Noir", tonal = "Tonal"
         case sepia = "Sepia", chrome = "Chrome", fade = "Fade"
         case instant = "Instant", transfer = "Transfer"
+        case vintage = "Vintage", highContrast = "High Contrast"
 
-        fileprivate var name: String? {
+        fileprivate func apply(to image: CIImage) -> CIImage {
             switch self {
-            case .none: nil
-            case .mono: "CIPhotoEffectMono"
-            case .noir: "CIPhotoEffectNoir"
-            case .tonal: "CIPhotoEffectTonal"
-            case .sepia: "CISepiaTone"
-            case .chrome: "CIPhotoEffectChrome"
-            case .fade: "CIPhotoEffectFade"
-            case .instant: "CIPhotoEffectInstant"
-            case .transfer: "CIPhotoEffectTransfer"
+            case .none: image
+            case .mono: image.applyingFilter("CIPhotoEffectMono")
+            case .noir: image.applyingFilter("CIPhotoEffectNoir")
+            case .tonal: image.applyingFilter("CIPhotoEffectTonal")
+            case .sepia: image.applyingFilter("CISepiaTone")
+            case .chrome: image.applyingFilter("CIPhotoEffectChrome")
+            case .fade: image.applyingFilter("CIPhotoEffectFade")
+            case .instant: image.applyingFilter("CIPhotoEffectInstant")
+            case .transfer: image.applyingFilter("CIPhotoEffectTransfer")
+            case .vintage:
+                image.applyingFilter("CISepiaTone", parameters: [kCIInputIntensityKey: 0.7])
+                    .applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.05])
+            case .highContrast:
+                image.applyingFilter("CIColorControls", parameters: [kCIInputContrastKey: 1.5])
             }
         }
     }
@@ -43,6 +49,8 @@ nonisolated struct Look: Equatable, Sendable {
     var brightness = 0.0
     var contrast = 0.0
     var saturation = 0.0
+    /// From 0 to 1.
+    var sharpness = 0.0
     var filter = Filter.none
 
     func apply(to image: CIImage) -> CIImage {
@@ -54,7 +62,15 @@ nonisolated struct Look: Equatable, Sendable {
                 kCIInputSaturationKey: 1 + saturation
             ])
         }
-        if let name = filter.name { result = result.applyingFilter(name) }
+        result = filter.apply(to: result)
+        if sharpness > 0 {
+            // The radius is a share of the image, so the small preview and the full export look the same.
+            // Without clamping, the edges of the image would turn dark.
+            let radius = max(image.extent.width, image.extent.height) * 0.0012
+            result = result.clampedToExtent().applyingFilter("CIUnsharpMask", parameters: [
+                kCIInputRadiusKey: max(radius, 0.5), kCIInputIntensityKey: sharpness * 1.5
+            ]).cropped(to: image.extent)
+        }
         return result
     }
 }
