@@ -8,6 +8,7 @@
 import SwiftUI
 import AppKit
 import Combine
+import Carbon.HIToolbox
 
 @main
 struct TrayMeApp: App {
@@ -27,8 +28,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var mouseTracker: MouseTracker?
     var dragDetector: DragDetectorWindow?
     var statusBarItem: NSStatusItem?
-    var localEventMonitor: Any?
-    var globalEventMonitor: Any?
+    
+    // Carbon hotkey reference
+    private var hotkeyRef: EventHotKeyRef?
+    private var hotkeyEventHandlerRef: EventHandlerRef?
     
     // Shared managers
     let clipboardManager = ClipboardManager()
@@ -38,6 +41,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     
     // Combine cancellables for settings observation
     private var settingsCancellables = Set<AnyCancellable>()
+    
+    // Unique hotkey ID
+    private static let hotkeyID = EventHotKeyID(signature: OSType(0x544D4559), id: 1) // "TMEY"
     
     func applicationDidFinishLaunching(_ notification: Notification) {
         let appStartTime = CFAbsoluteTimeGetCurrent()
@@ -65,30 +71,26 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
         print("✅ Main panel created (\(String(format: "%.3f", CFAbsoluteTimeGetCurrent() - panelStartTime))s)")
         
-        // Setup global hotkey first
-        setupHotkey()
+        // Setup global hotkey using Carbon API (reliable, always works)
+        registerCarbonHotkey()
         
-        // Request necessary permissions (must be AFTER hotkey setup)
+        // Request necessary permissions
         requestAccessibilityPermissions()
         
         // Setup mouse tracking for top-screen activation
         mouseTracker = MouseTracker { [weak self] in
-            // Show panel when scrolling up at top
             self?.mainPanel?.show()
         }
         
         // Setup drag detector window
         dragDetector = DragDetectorWindow(
             dragStartCallback: { [weak self] in
-                // Mark panel as dragging to prevent click-outside close
                 self?.mainPanel?.setDragging(true)
             },
             dragEndCallback: { [weak self] in
-                // Reset dragging state
                 self?.mainPanel?.setDragging(false)
             },
             dragActivateCallback: { [weak self] in
-                // Show panel with Files tab when file is dragged to top
                 self?.mainPanel?.showWithFilesTab()
             }
         )
@@ -134,6 +136,32 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.filesManager.maxFiles = newValue
             }
             .store(in: &settingsCancellables)
+        
+        // Re-register hotkey when settings change
+        appSettings.$hotkeyKeyCode
+            .removeDuplicates()
+            .sink { [weak self] _ in
+                self?.registerCarbonHotkey()
+            }
+            .store(in: &settingsCancellables)
+        
+        appSettings.$hotkeyModifierFlags
+            .removeDuplicates()
+            .sink { [weak self] _ in
+                self?.registerCarbonHotkey()
+            }
+            .store(in: &settingsCancellables)
+        
+        appSettings.$enableHotkeyActivation
+            .removeDuplicates()
+            .sink { [weak self] enabled in
+                if enabled {
+                    self?.registerCarbonHotkey()
+                } else {
+                    self?.unregisterCarbonHotkey()
+                }
+            }
+            .store(in: &settingsCancellables)
     }
     
     func setupStatusBar() {
@@ -151,62 +179,119 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         mainPanel?.toggle()
     }
     
-    func setupHotkey() {
-        print("⌨️ Setting up hotkey: Cmd+Ctrl+Shift+U")
+    // MARK: - Carbon Hotkey (Reliable System-Wide)
+    
+    private func registerCarbonHotkey() {
+        // Always unregister first
+        unregisterCarbonHotkey()
         
-        // Local monitor for when app has focus
-        localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.modifierFlags.contains(.command) && 
-               event.modifierFlags.contains(.control) && 
-               event.modifierFlags.contains(.shift) && 
-               event.keyCode == 32 { // keyCode 32 = U
-                print("🔥 Local hotkey triggered!")
-                self?.togglePanel()
-                return nil
-            }
-            return event
+        guard appSettings.enableHotkeyActivation else {
+            print("⌨️ Hotkey disabled in settings")
+            return
         }
         
-        // Global monitor for when app is in background
-        globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            if event.modifierFlags.contains(.command) && 
-               event.modifierFlags.contains(.control) && 
-               event.modifierFlags.contains(.shift) && 
-               event.keyCode == 32 { // keyCode 32 = U
-                print("🔥 Global hotkey triggered!")
-                self?.togglePanel()
+        let keyCode = appSettings.hotkeyKeyCode
+        let carbonMods = appSettings.hotkeyModifierFlags
+        
+        // Convert Carbon modifier flags to the format RegisterEventHotKey expects
+        var modifiers: UInt32 = 0
+        if carbonMods & UInt32(cmdKey) != 0 { modifiers |= UInt32(cmdKey) }
+        if carbonMods & UInt32(shiftKey) != 0 { modifiers |= UInt32(shiftKey) }
+        if carbonMods & UInt32(optionKey) != 0 { modifiers |= UInt32(optionKey) }
+        if carbonMods & UInt32(controlKey) != 0 { modifiers |= UInt32(controlKey) }
+        
+        // Install event handler if not already installed
+        if hotkeyEventHandlerRef == nil {
+            var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            
+            let appDelegateSelf = Unmanaged.passUnretained(self).toOpaque()
+            
+            let status = InstallEventHandler(
+                GetApplicationEventTarget(),
+                { (nextHandler, theEvent, userData) -> OSStatus in
+                    guard let userData = userData else { return OSStatus(eventNotHandledErr) }
+                    let appDelegate = Unmanaged<AppDelegate>.fromOpaque(userData).takeUnretainedValue()
+                    
+                    var hotkeyID = EventHotKeyID()
+                    let err = GetEventParameter(
+                        theEvent,
+                        EventParamName(kEventParamDirectObject),
+                        EventParamType(typeEventHotKeyID),
+                        nil,
+                        MemoryLayout<EventHotKeyID>.size,
+                        nil,
+                        &hotkeyID
+                    )
+                    
+                    if err == noErr && hotkeyID.id == AppDelegate.hotkeyID.id {
+                        print("🔥 Carbon hotkey triggered!")
+                        DispatchQueue.main.async {
+                            appDelegate.togglePanel()
+                        }
+                        return noErr
+                    }
+                    
+                    return OSStatus(eventNotHandledErr)
+                },
+                1,
+                &eventType,
+                appDelegateSelf,
+                &hotkeyEventHandlerRef
+            )
+            
+            if status != noErr {
+                print("❌ Failed to install hotkey event handler: \(status)")
+                return
             }
         }
         
-        print("✅ Hotkey registered (requires Accessibility permissions for global)")
+        // Register the hotkey
+        let hotKeyID = AppDelegate.hotkeyID
+        let status = RegisterEventHotKey(
+            keyCode,
+            modifiers,
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &hotkeyRef
+        )
+        
+        if status == noErr {
+            print("✅ Carbon hotkey registered: \(appSettings.hotkeyDisplayString) (keyCode=\(keyCode), mods=\(modifiers))")
+        } else {
+            print("❌ Failed to register hotkey: \(status)")
+        }
+    }
+    
+    private func unregisterCarbonHotkey() {
+        if let ref = hotkeyRef {
+            UnregisterEventHotKey(ref)
+            hotkeyRef = nil
+            print("⌨️ Carbon hotkey unregistered")
+        }
     }
     
     func requestAccessibilityPermissions() {
-        // Only check permissions, don't request yet
         let options: NSDictionary = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false]
         let accessEnabled = AXIsProcessTrustedWithOptions(options)
         
         if accessEnabled {
             print("✅ Accessibility permissions granted!")
-            print("   ✓ Global hotkey (Cmd+Ctrl+Shift+U) will work system-wide")
         } else {
             print("ℹ️  Accessibility permissions not granted (optional)")
-            print("   • Global hotkey will only work when app is focused")
-            print("   • Mouse scroll-down gesture works WITHOUT permissions ✨")
+            print("   • Mouse scroll activation requires accessibility")
+            print("   • Hotkey works without it (using Carbon API)")
             print("")
-            print("   To enable global hotkey (optional):")
+            print("   To enable mouse activation:")
             print("   Go to: System Settings > Privacy & Security > Accessibility")
             print("   Enable 'TrayMe' and restart the app")
         }
     }
     
     deinit {
-        // Clean up event monitors
-        if let monitor = globalEventMonitor {
-            NSEvent.removeMonitor(monitor)
-        }
-        if let monitor = localEventMonitor {
-            NSEvent.removeMonitor(monitor)
+        unregisterCarbonHotkey()
+        if let ref = hotkeyEventHandlerRef {
+            RemoveEventHandler(ref)
         }
     }
 }

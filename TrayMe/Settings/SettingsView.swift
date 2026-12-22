@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import Carbon.HIToolbox
 
 struct SettingsView: View {
     @EnvironmentObject var settings: AppSettings
@@ -52,11 +53,13 @@ struct GeneralSettingsView: View {
                 
                 HStack {
                     Text("Hotkey:")
-                    TextField("Modifiers", text: $settings.hotkeyModifiers)
-                        .frame(width: 100)
-                    Text("+")
-                    TextField("Key", text: $settings.hotkeyKey)
-                        .frame(width: 50)
+                    
+                    Spacer()
+                    
+                    HotkeyRecorderView(
+                        keyCode: $settings.hotkeyKeyCode,
+                        modifierFlags: $settings.hotkeyModifierFlags
+                    )
                 }
                 .disabled(!settings.enableHotkeyActivation)
             } header: {
@@ -102,6 +105,148 @@ struct GeneralSettingsView: View {
         }
         .formStyle(.grouped)
         .padding(20)
+    }
+}
+
+// MARK: - Hotkey Recorder
+
+struct HotkeyRecorderView: View {
+    @Binding var keyCode: UInt32
+    @Binding var modifierFlags: UInt32
+    @State private var isRecording = false
+    
+    private var displayString: String {
+        var parts: [String] = []
+        if modifierFlags & UInt32(controlKey) != 0 { parts.append("⌃") }
+        if modifierFlags & UInt32(optionKey) != 0 { parts.append("⌥") }
+        if modifierFlags & UInt32(shiftKey) != 0 { parts.append("⇧") }
+        if modifierFlags & UInt32(cmdKey) != 0 { parts.append("⌘") }
+        parts.append(AppSettings.keyCodeToString(keyCode))
+        return parts.joined()
+    }
+    
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(isRecording ? "Press shortcut…" : displayString)
+                .font(.system(size: 13, weight: .medium, design: .rounded))
+                .foregroundStyle(isRecording ? .secondary : .primary)
+                .frame(minWidth: 120, alignment: .center)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isRecording ? Color.accentColor.opacity(0.1) : Color.primary.opacity(0.05))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(isRecording ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: 1)
+                )
+            
+            if isRecording {
+                Button("Cancel") {
+                    isRecording = false
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            } else {
+                Button("Record") {
+                    isRecording = true
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .background(
+            HotkeyRecorderNSView(
+                isRecording: $isRecording,
+                keyCode: $keyCode,
+                modifierFlags: $modifierFlags
+            )
+            .frame(width: 0, height: 0)
+        )
+    }
+}
+
+// NSView-based key event interceptor for hotkey recording
+struct HotkeyRecorderNSView: NSViewRepresentable {
+    @Binding var isRecording: Bool
+    @Binding var keyCode: UInt32
+    @Binding var modifierFlags: UInt32
+    
+    func makeNSView(context: Context) -> HotkeyRecorderKeyView {
+        let view = HotkeyRecorderKeyView()
+        view.delegate = context.coordinator
+        return view
+    }
+    
+    func updateNSView(_ nsView: HotkeyRecorderKeyView, context: Context) {
+        nsView.isRecordingHotkey = isRecording
+        if isRecording {
+            nsView.window?.makeFirstResponder(nsView)
+        }
+    }
+    
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+    
+    class Coordinator: NSObject, HotkeyRecorderKeyViewDelegate {
+        let parent: HotkeyRecorderNSView
+        
+        init(_ parent: HotkeyRecorderNSView) {
+            self.parent = parent
+        }
+        
+        func hotkeyRecorded(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) {
+            DispatchQueue.main.async {
+                self.parent.keyCode = UInt32(keyCode)
+                self.parent.modifierFlags = AppSettings.carbonModifiers(from: modifiers)
+                self.parent.isRecording = false
+            }
+        }
+        
+        func hotkeyCancelled() {
+            DispatchQueue.main.async {
+                self.parent.isRecording = false
+            }
+        }
+    }
+}
+
+protocol HotkeyRecorderKeyViewDelegate: AnyObject {
+    func hotkeyRecorded(keyCode: UInt16, modifiers: NSEvent.ModifierFlags)
+    func hotkeyCancelled()
+}
+
+class HotkeyRecorderKeyView: NSView {
+    weak var delegate: HotkeyRecorderKeyViewDelegate?
+    var isRecordingHotkey = false
+    
+    override var acceptsFirstResponder: Bool { true }
+    
+    override func keyDown(with event: NSEvent) {
+        guard isRecordingHotkey else {
+            super.keyDown(with: event)
+            return
+        }
+        
+        // Escape cancels recording
+        if event.keyCode == 53 {
+            delegate?.hotkeyCancelled()
+            return
+        }
+        
+        // Require at least one modifier key (Cmd, Ctrl, Opt)
+        let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let hasRequiredModifier = mods.contains(.command) || mods.contains(.control) || mods.contains(.option)
+        
+        guard hasRequiredModifier else {
+            // Don't accept bare keys or shift-only combos
+            NSSound.beep()
+            return
+        }
+        
+        delegate?.hotkeyRecorded(keyCode: event.keyCode, modifiers: mods)
     }
 }
 
