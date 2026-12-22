@@ -45,7 +45,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.onChange = { [weak self] in self?.applySettings() }
         applySettings()
         makeStatusItem()
-        Task { await files.restoreAccess() }
+        Task {
+            await files.restoreAccess()
+            panel.prepare()
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -64,6 +67,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         core?.panel.show()
         return false
+    }
+
+    /// A display was added, removed or resized. An open panel may not fit anymore.
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        core?.panel.fitToScreen()
     }
 
     /// Demo data comes with its own settings.
@@ -89,7 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.hotkeyWasRefused = !isAccepted
         core.edge.isEnabled = settings.opensAtTopEdge
         core.clipboard.applySettings()
-        core.panel.applySettings()
+        core.panel.fitToScreen()
         statusItem?.button?.appearsDisabled = !settings.clipboardEnabled
     }
 

@@ -12,10 +12,26 @@ nonisolated enum FileAccess {
     }
 
     nonisolated struct Added: Sendable {
+        /// How many of the given files were handled, whatever the result.
+        var handled = 0
         var items: [FileItem] = []
-        var scoped: [URL] = []
+        /// Items whose access stays open until they are removed.
+        var openAccess: [FileItem.ID: URL] = [:]
         var failed: [String] = []
         var duplicates = 0
+    }
+
+    /// What is on the shelf already, arranged so that each new file is compared with a few others, not with all.
+    nonisolated struct Shelf: Sendable {
+        fileprivate var paths: Set<String>
+        fileprivate let copies: [Int64: [FileItem]]
+    }
+
+    @concurrent
+    static func shelf(of items: [FileItem], storage: URL?) async -> Shelf {
+        let copies = storage.map { storage in items.filter { $0.isStored(in: storage) } } ?? []
+        return Shelf(paths: Set(items.map { $0.url.standardizedFileURL.path }),
+                     copies: Dictionary(grouping: copies, by: \.size))
     }
 
     /// Finds each file again after a restart, even if it was moved or renamed.
@@ -45,19 +61,25 @@ nonisolated enum FileAccess {
     }
 
     /// Adds files as references, or as copies in `storage` when that is given.
+    /// Returns after about `time`, so the first files of a big batch show up while the rest are added.
     @concurrent
-    static func add(_ urls: [URL], existing: [FileItem], storage: URL?, bookmarks: URL) async -> Added {
+    static func add(
+        _ urls: ArraySlice<URL>, to shelf: Shelf, storage: URL?, bookmarks: URL, for time: Duration
+    ) async -> (added: Added, shelf: Shelf) {
         var result = Added()
-        var seen = Set(existing.map { $0.url.standardizedFileURL.path })
+        var shelf = shelf
+        let end = ContinuousClock.now + time
         for url in urls {
+            if result.handled > 0, ContinuousClock.now > end { break }
+            result.handled += 1
             let isScoped = url.startAccessingSecurityScopedResource()
             defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
-            guard !seen.contains(url.standardizedFileURL.path) else {
+            guard !shelf.paths.contains(url.standardizedFileURL.path) else {
                 result.duplicates += 1
                 continue
             }
             if let storage {
-                if existing.contains(where: { $0.isStored(in: storage) && isSameFile($0, url) }) {
+                if shelf.copies[size(url)]?.contains(where: { isSameFile($0, url) }) == true {
                     result.duplicates += 1
                     continue
                 }
@@ -74,12 +96,12 @@ nonisolated enum FileAccess {
                 let item = FileItem(url: url, size: size(url))
                 saveBookmark(for: url, id: item.id, in: bookmarks)
                 // Kept open so previews and drags work until the file is removed.
-                if url.startAccessingSecurityScopedResource() { result.scoped.append(url) }
+                if url.startAccessingSecurityScopedResource() { result.openAccess[item.id] = url }
                 result.items.append(item)
             }
-            seen.insert(url.standardizedFileURL.path)
+            shelf.paths.insert(url.standardizedFileURL.path)
         }
-        return result
+        return (result, shelf)
     }
 
     @concurrent
@@ -126,7 +148,7 @@ nonisolated enum FileAccess {
     }
 
     private static func isSameFile(_ item: FileItem, _ url: URL) -> Bool {
-        item.size == size(url) && item.fileType == url.pathExtension
+        item.fileType == url.pathExtension
             && FileManager.default.contentsEqual(atPath: item.url.path, andPath: url.path)
     }
 

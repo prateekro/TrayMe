@@ -26,6 +26,7 @@ Click anywhere else, or press Esc, to close it.
 
 **Files**
 - Holds links to files, or its own copies if you turn that on. Copies have a small badge.
+- Made for hundreds of files: it holds up to 500, or 1,000 if you change that in Settings.
 - Previews with Quick Look. Drag files in and out.
 
 **Notes**

@@ -57,6 +57,22 @@ nonisolated enum ImageFiles {
         return (image, info?[kCGImagePropertyDPIWidth] as? Double ?? 72)
     }
 
+    /// The same picture with at most this many pixels on its long side.
+    static func fitted(_ image: CGImage, maxPixels: Int) -> CGImage {
+        let long = max(image.width, image.height)
+        guard long > maxPixels else { return image }
+        let scale = Double(maxPixels) / Double(long)
+        let width = max(1, Int((Double(image.width) * scale).rounded()))
+        let height = max(1, Int((Double(image.height) * scale).rounded()))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB), let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return image }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage() ?? image
+    }
+
     /// Decodes only as many pixels as are shown, and keeps the proportions.
     static func thumbnail(_ url: URL, maxPixels: Int) -> CGImage? {
         guard FileManager.default.fileExists(atPath: url.path), let source = CGImageSourceCreateWithURL(

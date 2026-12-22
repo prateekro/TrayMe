@@ -27,8 +27,9 @@ nonisolated struct FileItem: Identifiable, Codable, Hashable, Sendable {
         ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
     }
 
-    /// True when the file is a copy that TrayMe owns.
+    /// True when the file is a copy that TrayMe owns. Every card asks this, so it never touches the disk.
     func isStored(in folder: URL) -> Bool {
-        url.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/")
+        let path = url.path
+        return path.hasPrefix(folder.path + "/") && !path.contains("/../")
     }
 }

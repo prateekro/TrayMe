@@ -37,7 +37,7 @@ final class AppSettings {
 
     // Files
     var filesEnabled: Bool { didSet { save(filesEnabled, "filesEnabled") } }
-    var filesLimit: Int { didSet { save(filesLimit, "filesMaxStorage") } }
+    var filesLimit: Int { didSet { save(filesLimit, "filesLimit") } }
     var copiesFiles: Bool { didSet { save(copiesFiles, "shouldCopyFiles") } }
 
     // Notes
@@ -48,7 +48,7 @@ final class AppSettings {
     static let panelWidthRange = 0.5...1.0
     static let panelHeightRange = 0.3...0.8
     static let clipboardLimitRange = 10...500
-    static let filesLimitRange = 10...100
+    static let filesLimitRange = 50...1000
 
     static let passwordApps = [
         "com.apple.Passwords", "com.apple.keychainaccess",
@@ -88,7 +88,8 @@ final class AppSettings {
         readsTextInImages = value("readsTextInImages", true)
 
         filesEnabled = value("filesEnabled", true)
-        filesLimit = clamp(value("filesMaxStorage", 50), Self.filesLimitRange)
+        // Version 1 saved its own limit of 50 for everyone under another name, so that number is left alone.
+        filesLimit = clamp(value("filesLimit", 500), Self.filesLimitRange)
         copiesFiles = value("shouldCopyFiles", false)
 
         notesEnabled = value("notesEnabled", true)

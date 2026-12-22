@@ -1,12 +1,10 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Three columns when there is room, one pane with tabs when there isn't.
 struct PanelView: View {
     let model: PanelModel
     @FocusState private var focus: PanelField?
-    @State private var isDropTarget = false
 
     private static let minimumColumn = 300.0
     private static let shape = UnevenRoundedRectangle(
@@ -34,10 +32,6 @@ struct PanelView: View {
         .overlay { Self.shape.strokeBorder(.primary.opacity(0.1), lineWidth: 0.5) }
         .overlay(alignment: .bottom) { ToastView(model: model) }
         .clipShape(Self.shape)
-        .onDrop(of: model.settings.filesEnabled ? [UTType.fileURL] : [], isTargeted: $isDropTarget) { providers in
-            FileDrop.load(providers) { model.addFiles($0) }
-            return true
-        }
         .onChange(of: model.focusRequest) { _, request in
             // The field may only appear in this update, so wait for it.
             Task { focus = request.field }
@@ -52,7 +46,7 @@ struct PanelView: View {
     private func view(for pane: Pane, showsSettings: Bool) -> some View {
         switch pane {
         case .clipboard: ClipboardPane(model: model, focus: $focus, showsSettings: showsSettings)
-        case .files: FilesPane(model: model, focus: $focus, showsSettings: showsSettings, isDropTarget: isDropTarget)
+        case .files: FilesPane(model: model, focus: $focus, showsSettings: showsSettings)
         case .notes: NotesPane(model: model, focus: $focus, showsSettings: showsSettings)
         }
     }
@@ -175,37 +169,6 @@ nonisolated enum ColumnLayout {
         result[divider] = left
         result[divider + 1] = both - left
         return result
-    }
-}
-
-// MARK: - Dropping files
-
-nonisolated enum FileDrop {
-    /// Loads all dropped files at the same time and reports them once, in their original order.
-    static func load(_ providers: [NSItemProvider], completion: @escaping @MainActor @Sendable ([URL]) -> Void) {
-        let slots = Slots(count: providers.count)
-        let group = DispatchGroup()
-        for (index, provider) in providers.enumerated() {
-            group.enter()
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                let url = (item as? Data).flatMap { URL(dataRepresentation: $0, relativeTo: nil) } ?? item as? URL
-                slots.set(url, at: index)
-                group.leave()
-            }
-        }
-        group.notify(queue: .main) {
-            MainActor.assumeIsolated { completion(slots.urls) }
-        }
-    }
-
-    private nonisolated final class Slots: @unchecked Sendable {
-        private let lock = NSLock()
-        private var values: [URL?]
-
-        init(count: Int) { values = Array(repeating: nil, count: count) }
-
-        func set(_ url: URL?, at index: Int) { lock.withLock { values[index] = url } }
-        var urls: [URL] { lock.withLock { values.compactMap { $0 } } }
     }
 }
 

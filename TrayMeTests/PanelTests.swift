@@ -173,6 +173,16 @@ struct LayoutTests {
         #expect(frame.width == 960)
     }
 
+    @Test func windowsOpenOnTheDisplayInUse() {
+        let window = NSRect(x: 624, y: 308, width: 480, height: 692)
+        let first = NSRect(x: 0, y: 0, width: 1_728, height: 1_083)
+        let second = NSRect(x: 1_728, y: 37, width: 1_920, height: 1_049)
+        #expect(Windows.origin(for: window, in: first) == window.origin)
+        let moved = Windows.origin(for: window, in: second)
+        #expect(second.contains(NSRect(origin: moved, size: window.size)))
+        #expect(moved.x == second.midX - 240)
+    }
+
     @Test func smallScreensStillFit() {
         let frame = MainPanel.frame(in: NSRect(x: 0, y: 0, width: 400, height: 250), width: 0.5, height: 0.3)
         #expect(frame.width == 400)
@@ -206,6 +216,15 @@ struct LayoutTests {
         #expect(!update(12, at: 5))
         #expect(!update(100, isAtEdge: false, at: 5.1))
         #expect(!update(-30, at: 5.2))
+    }
+
+    @Test func theFileLimitOfVersion1IsLeftBehind() {
+        let defaults = MemoryDefaults()
+        defaults.set(50, forKey: "filesMaxStorage")
+        let settings = AppSettings(defaults: defaults)
+        #expect(settings.filesLimit == 500)
+        settings.filesLimit = 50
+        #expect(AppSettings(defaults: defaults).filesLimit == 50)
     }
 
     @Test func settingsAreRemembered() {

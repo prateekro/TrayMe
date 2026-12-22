@@ -7,7 +7,8 @@ import Observation
 final class FilesManager {
     /// Newest first.
     private(set) var files: [FileItem] = []
-    private(set) var isWorking = false
+    var isWorking: Bool { waitingAdds > 0 }
+    private var waitingAdds = 0
     private(set) var problem: StorageProblem?
     var searchText = ""
 
@@ -29,6 +30,7 @@ final class FilesManager {
     @ObservationIgnored private var openAccess: [FileItem.ID: URL] = [:]
     @ObservationIgnored private var pendingRemoval: [FileItem] = []
     @ObservationIgnored private var removalTask: Task<Void, Never>?
+    @ObservationIgnored private var lastAdd: Task<Outcome, Never>?
 
     static let undoWindow: Duration = .seconds(30)
 
@@ -76,55 +78,76 @@ final class FilesManager {
     /// Opens access to the saved files again. Call once after launch.
     func restoreAccess() async {
         let resolved = await FileAccess.resolve(files, bookmarks: bookmarks)
+        var found = Dictionary(resolved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var updated = files
         var didMove = false
-        for entry in resolved {
-            guard let index = files.firstIndex(where: { $0.id == entry.id }) else {
-                if entry.isScoped { entry.url.stopAccessingSecurityScopedResource() }
-                continue
-            }
+        for index in updated.indices {
+            guard let entry = found.removeValue(forKey: updated[index].id) else { continue }
             if entry.isScoped { openAccess[entry.id] = entry.url }
-            files[index].isMissing = entry.isMissing
-            if !entry.isMissing, files[index].url.path != entry.url.path {
-                files[index].url = entry.url
-                files[index].name = entry.url.lastPathComponent
+            updated[index].isMissing = entry.isMissing
+            if !entry.isMissing, updated[index].url.path != entry.url.path {
+                updated[index].url = entry.url
+                updated[index].name = entry.url.lastPathComponent
                 didMove = true
             }
         }
+        // What is left was removed from the shelf in the meantime.
+        for entry in found.values where entry.isScoped { entry.url.stopAccessingSecurityScopedResource() }
+        if updated != files { files = updated }
         if didMove { save() }
     }
 
     /// Checks which files still exist. Called each time the panel opens.
     func refresh() async {
         let missing = await FileAccess.findMissing(files)
-        for index in files.indices where files[index].isMissing != missing.contains(files[index].id) {
-            files[index].isMissing.toggle()
-        }
+        var updated = files
+        for index in updated.indices { updated[index].isMissing = missing.contains(updated[index].id) }
+        if updated != files { files = updated }
     }
 
     // MARK: Adding
 
     /// Adds as many files as fit. Nothing already on the shelf is ever pushed out.
-    func add(_ urls: [URL]) async -> Outcome {
-        var outcome = Outcome()
+    /// `onFirst` gets the first new file as soon as it is there.
+    func add(_ urls: [URL], onFirst: @escaping (FileItem.ID) -> Void = { _ in }) async -> Outcome {
         let urls = urls.filter(\.isFileURL)
-        guard !urls.isEmpty else { return outcome }
-        isWorking = true
-        defer { isWorking = false }
+        guard !urls.isEmpty else { return Outcome() }
+        waitingAdds += 1
+        defer { waitingAdds -= 1 }
+        // One drop at a time. Two at once couldn't see each other's files.
+        let previous = lastAdd
+        let task = Task {
+            _ = await previous?.value
+            return await addInSteps(urls, onFirst: onFirst)
+        }
+        lastAdd = task
+        return await task.value
+    }
 
+    private func addInSteps(_ urls: [URL], onFirst: (FileItem.ID) -> Void) async -> Outcome {
+        var outcome = Outcome()
         let room = max(0, settings.filesLimit - files.count)
         outcome.overLimit = max(0, urls.count - room)
-        let result = await FileAccess.add(
-            Array(urls.prefix(room)), existing: files,
-            storage: settings.copiesFiles ? storage : nil, bookmarks: bookmarks
-        )
-        for item in result.items {
-            if let url = result.scoped.first(where: { $0 == item.url }) { openAccess[item.id] = url }
+        let folder = settings.copiesFiles ? storage : nil
+        var rest = urls.prefix(room)
+        var shelf = await FileAccess.shelf(of: files, storage: folder)
+        while !rest.isEmpty {
+            let step = await FileAccess.add(
+                rest, to: shelf, storage: folder, bookmarks: bookmarks,
+                for: outcome.added == 0 ? .milliseconds(50) : .milliseconds(250)
+            )
+            shelf = step.shelf
+            rest = rest.dropFirst(step.added.handled)
+            openAccess.merge(step.added.openAccess) { _, new in new }
+            if let first = step.added.items.first {
+                files.insert(contentsOf: step.added.items, at: min(outcome.added, files.count))
+                save()
+                if outcome.added == 0 { onFirst(first.id) }
+            }
+            outcome.added += step.added.items.count
+            outcome.duplicates += step.added.duplicates
+            outcome.failed += step.added.failed
         }
-        files.insert(contentsOf: result.items, at: 0)
-        if !result.items.isEmpty { save() }
-        outcome.added = result.items.count
-        outcome.duplicates = result.duplicates
-        outcome.failed = result.failed
         return outcome
     }
 

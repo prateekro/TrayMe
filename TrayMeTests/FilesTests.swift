@@ -50,6 +50,31 @@ struct FilesTests {
         #expect(PanelModel.message(for: outcome, limit: 10) == "The shelf is full (10). 3 files not added.")
     }
 
+    @Test func hundredsOfFilesKeepTheirOrder() async {
+        settings.filesLimit = 1000
+        let files = manager()
+        _ = await files.add([folder.file("Old.txt")])
+        let urls = (0..<400).map { folder.file("many/\($0).txt", "\($0)") }
+        var first: FileItem.ID?
+        let outcome = await files.add(urls + urls.prefix(5)) { first = $0 }
+        #expect(outcome == .init(added: 400, duplicates: 5))
+        #expect(files.files.map(\.name) == (0..<400).map { "\($0).txt" } + ["Old.txt"])
+        #expect(files.files.first?.id == first)
+        #expect(files.isWorking == false)
+    }
+
+    @Test func twoDropsAtOnceDoNotDoubleFiles() async {
+        settings.filesLimit = 12
+        let files = manager()
+        let urls = (0..<10).map { folder.file("\($0).txt") }
+        async let one = files.add(urls)
+        async let two = files.add(urls + [folder.file("a.txt"), folder.file("b.txt"), folder.file("c.txt")])
+        let added = await one.added + two.added
+        #expect(added == files.files.count)
+        #expect(Set(files.files.map(\.url.path)).count == files.files.count)
+        #expect(files.files.count <= 12)
+    }
+
     @Test func removingACopyCanBeUndoneUntilItIsFinal() async {
         settings.copiesFiles = true
         let files = manager()

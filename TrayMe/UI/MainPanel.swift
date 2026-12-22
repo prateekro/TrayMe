@@ -37,7 +37,7 @@ final class MainPanel: NSPanel {
 
         let content = NSHostingView(rootView: PanelView(model: model))
         content.sizingOptions = []
-        contentView = content
+        contentView = DropArea(model: model, content: content)
         model.closePanel = { [weak self] in self?.hide() }
         model.quickLook.onKey = { [weak model] in model?.handle($0) ?? false }
         model.quickLook.onClose = { [weak self] in
@@ -49,6 +49,13 @@ final class MainPanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     // MARK: Showing
+
+    /// Builds the views ahead of time, so the first opening is as quick as the next ones.
+    func prepare() {
+        guard !isShown else { return }
+        setFrame(targetFrame(), display: false)
+        contentView?.layoutSubtreeIfNeeded()
+    }
 
     func toggle() {
         // The click that closed the panel may have been on the menu bar icon itself.
@@ -113,10 +120,8 @@ final class MainPanel: NSPanel {
 
     /// Under the menu bar of the screen that has the pointer.
     private func targetFrame() -> NSRect {
-        let pointer = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) } ?? NSScreen.main
-        return Self.frame(
-            in: screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800),
+        Self.frame(
+            in: NSScreen.withPointer?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800),
             width: model.settings.panelWidth, height: model.settings.panelHeight
         )
     }
@@ -130,8 +135,8 @@ final class MainPanel: NSPanel {
                       width: size.width, height: size.height)
     }
 
-    /// Follows size changes made in Settings.
-    func applySettings() {
+    /// Follows size changes made in Settings, and displays that come and go.
+    func fitToScreen() {
         guard isShown else { return }
         setFrame(targetFrame(), display: true)
     }
@@ -217,5 +222,36 @@ final class MainPanel: NSPanel {
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
         }
         activationObserver = nil
+    }
+}
+
+/// Takes files dropped anywhere on the panel. SwiftUI's drop support isn't used here,
+/// because it loads every file before it goes on, and a big drop would freeze the panel.
+private final class DropArea: NSView {
+    private let model: PanelModel
+
+    init(model: PanelModel, content: NSView) {
+        self.model = model
+        super.init(frame: content.frame)
+        content.autoresizingMask = [.width, .height]
+        addSubview(content)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        // A source inside the app means that a file is on its way out of the shelf.
+        model.isDropTarget = model.settings.filesEnabled && sender.draggingSource == nil
+        return model.isDropTarget ? .copy : []
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { model.isDropTarget = false }
+    override func draggingEnded(_ sender: NSDraggingInfo) { model.isDropTarget = false }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        model.addFiles(from: sender.draggingPasteboard)
+        return true
     }
 }

@@ -5,7 +5,6 @@ struct FilesPane: View {
     @Bindable var model: PanelModel
     let focus: FocusState<PanelField?>.Binding
     let showsSettings: Bool
-    let isDropTarget: Bool
 
     fileprivate static let cardWidth = 96.0
     private static let spacing = 6.0
@@ -36,7 +35,7 @@ struct FilesPane: View {
         .contentShape(.rect)
         .onTapGesture { model.activate(.files) }
         .overlay {
-            if isDropTarget {
+            if model.isDropTarget {
                 RoundedRectangle(cornerRadius: 10)
                     .strokeBorder(.tint, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                     .background(.tint.opacity(0.06), in: .rect(cornerRadius: 10))
@@ -109,9 +108,9 @@ private struct FileCard: View {
     let isSelected: Bool
     @State private var isHovered = false
 
-    private static let imageTypes: Set<String> = ["png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "heic", "webp"]
-
     var body: some View {
+        let isCopy = model.files.isCopy(file)
+        let details = details(isCopy: isCopy)
         VStack(spacing: 6) {
             FileThumbnail(file: file, version: model.now)
                 .frame(width: 72, height: 56)
@@ -125,7 +124,7 @@ private struct FileCard: View {
                 }
                 .overlay(alignment: .bottomTrailing) {
                     // Links are the rule. A copy takes space and lives on when the original is gone.
-                    if model.files.isCopy(file) {
+                    if isCopy {
                         Image(systemName: "square.on.square.fill")
                             .font(.system(size: 9))
                             .foregroundStyle(.secondary)
@@ -165,7 +164,7 @@ private struct FileCard: View {
             FileThumbnail(file: file, version: model.now)
                 .frame(width: 72, height: 56)
         }
-        .contextMenu { menu }
+        .contextMenu { FileMenu(model: model, file: file) }
         .help(details)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(details)
@@ -174,15 +173,21 @@ private struct FileCard: View {
         .accessibilityAction(named: "Remove") { model.removeFile(file.id) }
     }
 
-    private var details: String {
+    private func details(isCopy: Bool) -> String {
         var parts = [file.name]
         if file.size > 0 { parts.append(file.formattedSize) }
-        parts.append(file.isMissing ? "Missing" : model.files.isCopy(file) ? "Copy kept by TrayMe" : "Link to the original")
+        parts.append(file.isMissing ? "Missing" : isCopy ? "Copy kept by TrayMe" : "Link to the original")
         return parts.joined(separator: ", ")
     }
+}
 
-    @ViewBuilder
-    private var menu: some View {
+private struct FileMenu: View {
+    let model: PanelModel
+    let file: FileItem
+
+    private static let imageTypes: Set<String> = ["png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "heic", "webp"]
+
+    var body: some View {
         if !file.isMissing {
             Button("Open") { model.open(file) }
             Button("Quick Look") {

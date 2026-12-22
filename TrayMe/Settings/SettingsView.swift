@@ -57,7 +57,7 @@ struct SettingsView: View {
                 Toggle("Show files", isOn: $settings.filesEnabled)
                 if settings.filesEnabled {
                     Toggle("Keep copies of added files", isOn: $settings.copiesFiles)
-                    Stepper(value: $settings.filesLimit, in: AppSettings.filesLimitRange, step: 5) {
+                    Stepper(value: $settings.filesLimit, in: AppSettings.filesLimitRange, step: 50) {
                         LabeledContent("Hold up to", value: "\(settings.filesLimit) files")
                     }
                 }

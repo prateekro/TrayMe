@@ -46,9 +46,19 @@ final class Windows: NSObject, NSWindowDelegate {
     }
 
     private func bringForward(_ window: NSWindow) {
+        if !window.isVisible, let area = NSScreen.withPointer?.visibleFrame {
+            window.setFrameOrigin(Self.origin(for: window.frame, in: area))
+        }
         if NSApp.isHidden { NSApp.unhideWithoutActivation() }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// A window opens on the display you are using. If it is there already, it stays where you left it.
+    nonisolated static func origin(for frame: NSRect, in area: NSRect) -> NSPoint {
+        if area.contains(NSPoint(x: frame.midX, y: frame.midY)) { return frame.origin }
+        return NSPoint(x: (area.midX - frame.width / 2).rounded(),
+                       y: max(area.minY, (area.minY + (area.height - frame.height) * 2 / 3).rounded()))
     }
 
     // MARK: Closing
@@ -89,5 +99,13 @@ extension NSApplication {
     /// Without this, typing would go nowhere until another app is clicked.
     func stepBack() {
         if isActive, !windows.contains(where: { $0.isVisible && $0.canBecomeMain }) { hide(nil) }
+    }
+}
+
+extension NSScreen {
+    /// The display you are using.
+    static var withPointer: NSScreen? {
+        let pointer = NSEvent.mouseLocation
+        return screens.first { NSMouseInRect(pointer, $0.frame, false) } ?? main
     }
 }

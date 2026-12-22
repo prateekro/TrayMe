@@ -23,6 +23,8 @@ final class PanelModel {
     /// How many cards fit in a row, so the up and down keys can jump rows.
     @ObservationIgnored var fileColumns = 1
     var isShowingMarkdown = false
+    /// True while files are dragged over the panel.
+    var isDropTarget = false
 
     private(set) var toast: Toast?
     /// Set each time the panel opens, so "2 min ago" is right without a running clock.
@@ -33,6 +35,7 @@ final class PanelModel {
     @ObservationIgnored var editImage: (URL) -> Void = { _ in }
     @ObservationIgnored let quickLook = QuickLook()
     @ObservationIgnored private var toastTask: Task<Void, Never>?
+    @ObservationIgnored private var cleanupTask: Task<Void, Never>?
 
     nonisolated struct FocusRequest: Equatable {
         let field: PanelField?
@@ -56,6 +59,7 @@ final class PanelModel {
     // MARK: Opening and closing
 
     func panelWillShow(pane requested: Pane?) {
+        cleanupTask?.cancel()
         now = .now
         editedClip = nil
         clipboard.searchText = ""
@@ -71,6 +75,11 @@ final class PanelModel {
         quickLook.close()
         dismissToast()
         focus(nil)
+        // Hundreds of previews take memory that a closed panel doesn't need. The ones in view are kept.
+        cleanupTask = Task {
+            try? await Task.sleep(for: .seconds(60))
+            if !Task.isCancelled { ThumbnailCache.shared.removeAll() }
+        }
     }
 
     func show(_ wanted: Pane) {
@@ -150,7 +159,7 @@ final class PanelModel {
             } else if let selectedClip {
                 copyClip(selectedClip)
             }
-        case .paste: addFilesFromClipboard()
+        case .paste: addFiles(from: .general)
         case .delete:
             if pane == .files {
                 if let selectedFile { removeFile(selectedFile) }
@@ -290,18 +299,22 @@ final class PanelModel {
         guard !urls.isEmpty else { return }
         activate(.files)
         Task {
-            let outcome = await files.add(urls)
-            if outcome.added > 0 { selectedFile = files.files.first?.id }
+            let outcome = await files.add(urls) { [weak self] in self?.selectedFile = $0 }
             if let message = Self.message(for: outcome, limit: settings.filesLimit) { notify(message) }
         }
     }
 
-    private func addFilesFromClipboard() {
-        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
-        let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: options) as? [URL] ?? []
-        if urls.isEmpty {
-            notify("There are no files on the clipboard")
-        } else {
+    /// Adds copied or dropped files. Reads them a few at a time, because hundreds at once would freeze the panel.
+    func addFiles(from pasteboard: NSPasteboard) {
+        let items = (pasteboard.pasteboardItems ?? []).filter { $0.types.contains(.fileURL) }
+        guard !items.isEmpty else { return notify("There are no files on the clipboard") }
+        Task {
+            var urls: [URL] = []
+            for (index, item) in items.enumerated() {
+                if index % 25 == 24 { try? await Task.sleep(for: .milliseconds(1)) }
+                if let text = item.string(forType: .fileURL),
+                   let url = NSURL(pasteboardPropertyList: text, ofType: .fileURL)?.filePathURL { urls.append(url) }
+            }
             addFiles(urls)
         }
     }
@@ -310,7 +323,7 @@ final class PanelModel {
     nonisolated static func message(for outcome: FilesManager.Outcome, limit: Int) -> String? {
         var parts: [String] = []
         if outcome.overLimit > 0 {
-            parts.append("The shelf is full (\(limit)). \(count(outcome.overLimit)) not added.")
+            parts.append("The shelf is full (\(limit.formatted())). \(count(outcome.overLimit)) not added.")
         }
         if let name = outcome.failed.first {
             parts.append(outcome.failed.count == 1
@@ -324,7 +337,7 @@ final class PanelModel {
     }
 
     nonisolated private static func count(_ number: Int) -> String {
-        number == 1 ? "1 file" : "\(number) files"
+        number == 1 ? "1 file" : "\(number.formatted()) files"
     }
 
     func open(_ file: FileItem) {
