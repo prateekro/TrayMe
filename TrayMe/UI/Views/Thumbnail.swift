@@ -72,7 +72,7 @@ final class ThumbnailCache {
         } onCancel: {
             QLThumbnailGenerator.shared.cancel(request)
         }
-        return preview.flatMap { ImageFiles.fitted($0.cgImage, maxPixels: pixels) }
+        return preview.flatMap { ImageFiles.preview($0.cgImage, maxPixels: pixels) }
     }
 
     @concurrent
@@ -131,7 +131,7 @@ private enum FileIcons {
         var area = NSRect(x: 0, y: 0, width: pixels, height: pixels)
         return NSWorkspace.shared.icon(for: UTType(filenameExtension: type) ?? .data)
             .cgImage(forProposedRect: &area, context: nil, hints: nil)
-            .map { ImageFiles.fitted($0, maxPixels: pixels) }
+            .map { ImageFiles.preview($0, maxPixels: pixels) }
     }
 }
 

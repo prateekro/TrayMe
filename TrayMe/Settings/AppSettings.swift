@@ -8,6 +8,8 @@ final class AppSettings {
     @ObservationIgnored private let defaults: UserDefaults
 
     // General
+    /// False until TrayMe has shown itself once.
+    var hasStarted: Bool { didSet { save(hasStarted, "hasStarted") } }
     var opensAtTopEdge: Bool { didSet { save(opensAtTopEdge, "enableMouseActivation") } }
     var hotkeyEnabled: Bool { didSet { save(hotkeyEnabled, "enableHotkeyActivation") } }
     var hotkey: Hotkey {
@@ -68,6 +70,7 @@ final class AppSettings {
             min(max(value, range.lowerBound), range.upperBound)
         }
 
+        hasStarted = value("hasStarted", false)
         opensAtTopEdge = value("enableMouseActivation", true)
         hotkeyEnabled = value("enableHotkeyActivation", true)
         hotkey = Hotkey(

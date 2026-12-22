@@ -420,10 +420,10 @@ final class PanelModel {
 
     // MARK: Messages
 
-    func notify(_ message: String, undo: (() -> Void)? = nil) {
+    func notify(_ message: String, for time: Duration? = nil, undo: (() -> Void)? = nil) {
         toastTask?.cancel()
         toast = Toast(message: message, undo: undo)
-        let time: Duration = undo == nil ? .seconds(2.5) : .seconds(8)
+        let time = time ?? (undo == nil ? .seconds(2.5) : .seconds(8))
         toastTask = Task {
             try? await Task.sleep(for: time)
             if !Task.isCancelled { toast = nil }

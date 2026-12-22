@@ -101,6 +101,14 @@ struct FilesTests {
         #expect(FileManager.default.fileExists(atPath: original.path))
     }
 
+    @Test func aWhitePageKeepsAnEdge() {
+        let page = ImageFiles.preview(TestImage.solid(400, 200), maxPixels: 100)
+        #expect(page.width == 100 && page.height == 50)
+        #expect(TestImage.pixel(page, 50, 25) == [255, 255, 255])
+        #expect(TestImage.pixel(page, 50, 0)[0] < 220)
+        #expect(TestImage.pixel(page, 0, 25)[0] < 220)
+    }
+
     @Test func missingFilesAreNoticed() async {
         let files = manager()
         let original = folder.file("Plan.txt", "1")

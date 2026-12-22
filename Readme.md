@@ -6,6 +6,8 @@ Your clipboard history, a shelf for files and quick notes, in one panel under th
 
 ## Open it
 
+The panel shows itself the first time you start TrayMe. After that:
+
 - Press **⌃⇧⌘U**. You can change the shortcut in Settings.
 - Click the tray icon in the menu bar. Right-click it for Pause, Settings and Quit.
 - Scroll up with the pointer at the top edge of any screen.

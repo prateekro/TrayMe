@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await files.restoreAccess()
             panel.prepare()
         }
+        if !settings.hasStarted { introduce() }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -78,6 +79,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private static var defaults: UserDefaults {
         guard let name = AppPaths.demoName else { return .standard }
         return UserDefaults(suiteName: "com.openprai.TrayMe." + name) ?? .standard
+    }
+
+    /// Without this, nothing seems to happen when the app is opened for the first time.
+    private func introduce() {
+        guard let core else { return }
+        core.settings.hasStarted = true
+        core.panel.show()
+        let shortcut = core.settings.hotkeyEnabled && !core.settings.hotkeyWasRefused
+            ? "press \(core.settings.hotkey.displayString) or " : ""
+        core.model.notify("Welcome to TrayMe. To open it again, \(shortcut)click the tray icon in the menu bar.", for: .seconds(60))
     }
 
     // MARK: Settings

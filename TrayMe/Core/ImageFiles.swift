@@ -57,19 +57,23 @@ nonisolated enum ImageFiles {
         return (image, info?[kCGImagePropertyDPIWidth] as? Double ?? 72)
     }
 
-    /// The same picture with at most this many pixels on its long side.
-    static func fitted(_ image: CGImage, maxPixels: Int) -> CGImage {
-        let long = max(image.width, image.height)
-        guard long > maxPixels else { return image }
-        let scale = Double(maxPixels) / Double(long)
+    /// The same picture with at most this many pixels on its long side. One that fills its frame gets
+    /// a hairline around it, because a white page would disappear on a light panel.
+    static func preview(_ image: CGImage, maxPixels: Int) -> CGImage {
+        let scale = min(1, Double(maxPixels) / Double(max(image.width, image.height)))
         let width = max(1, Int((Double(image.width) * scale).rounded()))
         let height = max(1, Int((Double(image.height) * scale).rounded()))
         guard let space = CGColorSpace(name: CGColorSpace.sRGB), let context = CGContext(
             data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return image }
+        let area = CGRect(x: 0, y: 0, width: width, height: height)
         context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        context.draw(image, in: area)
+        if let bytes = context.data?.assumingMemoryBound(to: UInt8.self), bytes[3] == 255 {
+            context.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.25))
+            context.stroke(area.insetBy(dx: 0.5, dy: 0.5), width: 1)
+        }
         return context.makeImage() ?? image
     }
 

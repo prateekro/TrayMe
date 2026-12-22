@@ -236,12 +236,15 @@ struct LayoutTests {
         settings.hotkey = Hotkey(keyCode: 49, modifiers: 2_048)
         settings.startPane = .notes
         settings.columnShares = [1, 2, 3]
+        #expect(!settings.hasStarted)
+        settings.hasStarted = true
         let again = AppSettings(defaults: defaults)
         #expect(again.clipboardLimit == 250)
         #expect(again.hotkey == Hotkey(keyCode: 49, modifiers: 2_048))
         #expect(again.hotkey.displayString == "⌥Space")
         #expect(again.startPane == .notes)
         #expect(again.columnShares == [1, 2, 3])
-        #expect(changes == 4)
+        #expect(again.hasStarted)
+        #expect(changes == 5)
     }
 }
