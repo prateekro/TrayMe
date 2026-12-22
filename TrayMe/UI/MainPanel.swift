@@ -1,327 +1,217 @@
-//
-//  MainPanel.swift
-//  TrayMe
-//
-
-import SwiftUI
 import AppKit
+import Quartz
+import SwiftUI
 
-class MainPanel: NSPanel {
-    private var hostingView: NSView?
-    private var clickOutsideMonitor: Any?
-    private var scrollOutsideMonitorLocal: Any?
-    private var scrollOutsideMonitorGlobal: Any?
-    private var dragMonitor: Any?
-    private var mouseUpMonitor: Any?
-    
-    // Panel state for tab control
-    let panelState = PanelState()
-    
-    // Track if we're in a drag operation
+/// The panel under the menu bar. It takes the keyboard without making TrayMe
+/// the active app, so the app you were using stays in front.
+final class MainPanel: NSPanel {
+    private let model: PanelModel
+    private var monitors: [Any] = []
+    private var activationObserver: NSObjectProtocol?
+    /// Goes up with each show or hide, so an old animation can't end a newer one.
+    private var generation = 0
+    private var hiddenAt = Date.distantPast
+    private var pressedAt: NSPoint?
     private var isDragging = false
-    
-    // Store references to managers
-    private let clipboardManager: ClipboardManager
-    private let filesManager: FilesManager
-    private let notesManager: NotesManager
-    private let appSettings: AppSettings
-    
-    init(clipboardManager: ClipboardManager,
-         filesManager: FilesManager,
-         notesManager: NotesManager,
-         appSettings: AppSettings) {
-        
-        // Store managers
-        self.clipboardManager = clipboardManager
-        self.filesManager = filesManager
-        self.notesManager = notesManager
-        self.appSettings = appSettings
-        
-        // Panel configuration
+    private var wasOpenedByDrag = false
+    private(set) var isShown = false
+
+    init(model: PanelModel) {
+        self.model = model
         super.init(
             contentRect: NSRect(x: 0, y: 0, width: 900, height: 400),
-            styleMask: [.borderless, .resizable],
-            backing: .buffered,
-            defer: false
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: true
         )
-        
-        // Panel settings
-        self.level = .floating
-        self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        self.isFloatingPanel = true
-        self.hidesOnDeactivate = false
-        self.backgroundColor = .clear
-        self.isOpaque = false
-        self.hasShadow = true
-        self.titlebarAppearsTransparent = true
-        self.titleVisibility = .hidden
-        self.styleMask.remove(.titled)
-        self.standardWindowButton(.closeButton)?.isHidden = true
-        self.standardWindowButton(.miniaturizeButton)?.isHidden = true
-        self.standardWindowButton(.zoomButton)?.isHidden = true
-        
-        // Position at top center of screen
-        positionAtTopOfScreen()
-        
-        // Setup click outside to close
-        setupClickOutsideMonitor()
-        
-        // Setup scroll down to close
-        setupScrollOutsideMonitor()
-        
-        // Setup drag detection
-        setupDragMonitor()
-        
-        // Initially hidden
-        self.orderOut(nil)
-        
-        // Defer content setup to avoid layout recursion
-        DispatchQueue.main.async { [weak self] in
-            self?.setupContent()
+        isFloatingPanel = true
+        level = .floating
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = true
+        setAccessibilityTitle("TrayMe")
+
+        let content = NSHostingView(rootView: PanelView(model: model))
+        content.sizingOptions = []
+        contentView = content
+        model.closePanel = { [weak self] in self?.hide() }
+        model.quickLook.onKey = { [weak model] in model?.handle($0) ?? false }
+        model.quickLook.onClose = { [weak self] in
+            if self?.isShown == true { self?.makeKey() }
         }
     }
-    
-    // Override to allow panel to become key window for text editing
-    override var canBecomeKey: Bool {
-        return true
-    }
-    
-    override var canBecomeMain: Bool {
-        return false
-    }
-    
-    func setupClickOutsideMonitor() {
-        // Monitor for clicks outside the panel
-        clickOutsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            guard let self = self, self.isVisible else { return }
-            
-            // Don't close if we're dragging
-            if self.isDragging {
-                return
-            }
-            
-            // Get screen location of click
-            let screenLocation = NSEvent.mouseLocation
-            
-            // Check if click is outside panel bounds
-            if !self.frame.contains(screenLocation) {
-                // Delay closing to allow drag detection
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-                    guard let self = self else { return }
-                    
-                    // Double-check we're not dragging
-                    if !self.isDragging && self.isVisible {
-                        self.hide()
-                    }
-                }
-            }
-        }
-    }
-    
-    func setupScrollOutsideMonitor() {
-        // Monitor for scroll down when panel is visible - LOCAL events
-        scrollOutsideMonitorLocal = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-            guard let self = self, self.isVisible else { return event }
-            
-            // Get mouse location
-            let mouseLocation = NSEvent.mouseLocation
-            
-            // Check if mouse is outside the panel
-            if !self.frame.contains(mouseLocation) {
-                // Detect scroll down (negative delta)
-                let delta = event.scrollingDeltaY
-                
-                if delta < -5 {
-                    self.hide()
-                }
-            }
-            
-            return event
-        }
-        
-        // Monitor for scroll down - GLOBAL events (when app not focused)
-        scrollOutsideMonitorGlobal = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
-            guard let self = self, self.isVisible else { return }
-            
-            // Get mouse location
-            let mouseLocation = NSEvent.mouseLocation
-            
-            // Check if mouse is outside the panel
-            if !self.frame.contains(mouseLocation) {
-                // Detect scroll down (negative delta)
-                let delta = event.scrollingDeltaY
-                
-                if delta < -5 {
-                    self.hide()
-                }
-            }
-        }
-    }
-    
-    func setupDragMonitor() {
-        // Monitor for drags globally to prevent closing during drag operations
-        dragMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged]) { [weak self] event in
-            guard let self = self, self.isVisible else { return }
-            
-            // If we detect a drag while panel is visible, set dragging state
-            if !self.isDragging {
-                self.isDragging = true
-            }
-        }
-        
-        // Also monitor for mouse up to reset drag state — store reference to avoid leak
-        mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseUp]) { [weak self] event in
-            guard let self = self else { return }
-            
-            if self.isDragging {
-                // Delay reset to ensure drop completes
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-                    self?.isDragging = false
-                }
-            }
-        }
-    }
-    
-    private func setupContent() {
-        // Create MainPanelView with shared managers
-        let contentView = MainPanelView()
-            .environmentObject(clipboardManager)
-            .environmentObject(filesManager)
-            .environmentObject(notesManager)
-            .environmentObject(appSettings)
-            .environmentObject(panelState)
-        
-        // Wrap in hosting view
-        let hosting = NSHostingView(rootView: contentView)
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        
-        // Add to panel
-        guard let contentView = self.contentView else { return }
-        contentView.addSubview(hosting)
-        
-        // Use constraints instead of autoresizing mask
-        NSLayoutConstraint.activate([
-            hosting.topAnchor.constraint(equalTo: contentView.topAnchor),
-            hosting.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            hosting.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            hosting.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
-        ])
-        
-        self.hostingView = hosting
-    }
-    
-    func positionAtTopOfScreen() {
-        // Use the screen the mouse is on for better multi-monitor support
-        let mouseLocation = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) }) ?? NSScreen.main
-        guard let screen = screen else { return }
-        
-        let screenFrame = screen.frame
-        
-        // Full screen width
-        let panelWidth: CGFloat = screenFrame.width
-        // 40% of screen height
-        let panelHeight: CGFloat = screenFrame.height * 0.40
-        
-        // Start from left edge of the screen
-        let x = screenFrame.minX
-        // Position at absolute top of screen (including menu bar)
-        let y = screenFrame.maxY - panelHeight
-        
-        self.setFrame(NSRect(x: x, y: y, width: panelWidth, height: panelHeight), display: true)
-    }
-    
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    // MARK: Showing
+
     func toggle() {
-        if self.isVisible {
+        // The click that closed the panel may have been on the menu bar icon itself.
+        if isShown {
             hide()
-        } else {
+        } else if Date.now.timeIntervalSince(hiddenAt) > 0.25 {
             show()
         }
     }
-    
-    func show() {
-        // Don't show if already visible
-        guard !self.isVisible else { return }
-        
-        positionAtTopOfScreen()
-        
-        guard let screen = self.screen ?? NSScreen.main else { return }
-        
-        // Slide down animation from above screen
-        let currentFrame = self.frame
-        let targetY = currentFrame.origin.y
-        let panelWidth = currentFrame.width
-        let panelHeight = currentFrame.height
-        
-        // Start position: completely above the screen
-        var startFrame = currentFrame
-        startFrame.origin.y = screen.frame.maxY
-        self.setFrame(startFrame, display: false)
-        
-        self.makeKeyAndOrderFront(nil)
-        
+
+    func show(pane: Pane? = nil, forDrag: Bool = false) {
+        isDragging = forDrag
+        if forDrag { wasOpenedByDrag = !isShown }
+        if isShown {
+            if let pane { model.show(pane) }
+            return
+        }
+        isShown = true
+        generation += 1
+        let target = targetFrame()
+        model.panelWillShow(pane: pane)
+
+        let slides = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !isVisible {
+            alphaValue = 0
+            setFrame(slides ? target.offsetBy(dx: 0, dy: 14) : target, display: true)
+        }
+        makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.3
+            context.duration = 0.16
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            self.animator().setFrame(NSRect(x: currentFrame.origin.x, y: targetY, width: panelWidth, height: panelHeight), display: true)
-        } completionHandler: {
-            // After animation, focus notes if not dragging files
-            if !self.isDragging {
-                NotificationCenter.default.post(name: .focusNotes, object: nil)
+            animator().alphaValue = 1
+            animator().setFrame(target, display: true)
+        }
+        startWatching()
+    }
+
+    func hide() {
+        guard isShown else { return }
+        isShown = false
+        isDragging = false
+        wasOpenedByDrag = false
+        hiddenAt = .now
+        generation += 1
+        let current = generation
+        stopWatching()
+        model.panelWillHide()
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.12
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.generation == current else { return }
+                self.orderOut(nil)
+            }
+        })
+    }
+
+    /// Under the menu bar of the screen that has the pointer.
+    private func targetFrame() -> NSRect {
+        let pointer = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) } ?? NSScreen.main
+        return Self.frame(
+            in: screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800),
+            width: model.settings.panelWidth, height: model.settings.panelHeight
+        )
+    }
+
+    nonisolated static func frame(in area: NSRect, width: Double, height: Double) -> NSRect {
+        let size = NSSize(
+            width: min(area.width, max(420, (area.width * width).rounded())),
+            height: min(area.height, max(260, (area.height * height).rounded()))
+        )
+        return NSRect(x: (area.midX - size.width / 2).rounded(), y: area.maxY - size.height,
+                      width: size.width, height: size.height)
+    }
+
+    /// Follows size changes made in Settings.
+    func applySettings() {
+        guard isShown else { return }
+        setFrame(targetFrame(), display: true)
+    }
+
+    // MARK: Keys
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, !isComposingText, model.handle(KeyPress(event)) { return }
+        super.sendEvent(event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown, isKeyWindow, !isComposingText, model.handle(KeyPress(event)) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    /// True while an input method (Japanese, Chinese…) is still building a character.
+    private var isComposingText: Bool {
+        (firstResponder as? NSTextView)?.hasMarkedText() ?? false
+    }
+
+    // MARK: Quick Look
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        model.quickLook.takeControl(of: panel)
+    }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = nil
+        panel.delegate = nil
+    }
+
+    // MARK: Closing by itself
+
+    private func startWatching() {
+        stopWatching()
+        func watch(_ events: NSEvent.EventTypeMask, _ action: @escaping (MainPanel, NSEvent) -> Void) {
+            let monitor = NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] event in
+                guard let self else { return }
+                action(self, event)
+            }
+            if let monitor { monitors.append(monitor) }
+        }
+        watch([.leftMouseDown, .rightMouseDown]) { panel, _ in
+            panel.pressedAt = NSEvent.mouseLocation
+            panel.isDragging = false
+        }
+        watch(.leftMouseDragged) { panel, _ in
+            guard let start = panel.pressedAt else { return }
+            let now = NSEvent.mouseLocation
+            if hypot(now.x - start.x, now.y - start.y) > 6 { panel.isDragging = true }
+        }
+        // Closing when the button comes up, not down, leaves time to drag a file in.
+        watch([.leftMouseUp, .rightMouseUp]) { panel, _ in
+            let isInside = panel.frame.contains(NSEvent.mouseLocation)
+            let staysOpen = isInside || (panel.isDragging && !panel.wasOpenedByDrag)
+            panel.pressedAt = nil
+            panel.isDragging = false
+            panel.wasOpenedByDrag = false
+            if !staysOpen { panel.hide() }
+        }
+        watch(.scrollWheel) { panel, event in
+            if event.scrollingDeltaY < -5, event.momentumPhase.isEmpty, !panel.frame.contains(NSEvent.mouseLocation) { panel.hide() }
+        }
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let isOther = app?.processIdentifier != ProcessInfo.processInfo.processIdentifier
+            MainActor.assumeIsolated {
+                // With the button down, this may be the start of a drag from that app.
+                if isOther, NSEvent.pressedMouseButtons == 0 { self?.hide() }
             }
         }
     }
-    
-    func showWithFilesTab() {
-        // Switch to files tab
-        panelState.selectedTab = .files
-        // Show the panel
-        show()
-    }
-    
-    func setDragging(_ dragging: Bool) {
-        isDragging = dragging
-    }
-    
-    func hide() {
-        guard let screen = self.screen ?? NSScreen.main else { return }
-        
-        // Close Quick Look if it's open
-        NotificationCenter.default.post(name: .mainPanelWillHide, object: nil)
-        
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.25
-            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            
-            // Slide up to above the screen (including menu bar)
-            var frame = self.frame
-            frame.origin.y = screen.frame.maxY
-            self.animator().setFrame(frame, display: true)
-        }) {
-            self.orderOut(nil)
+
+    private func stopWatching() {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        if let activationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
         }
-    }
-    
-    deinit {
-        // Clean up all event monitors
-        if let monitor = clickOutsideMonitor {
-            NSEvent.removeMonitor(monitor)
-        }
-        if let monitor = scrollOutsideMonitorLocal {
-            NSEvent.removeMonitor(monitor)
-        }
-        if let monitor = scrollOutsideMonitorGlobal {
-            NSEvent.removeMonitor(monitor)
-        }
-        if let monitor = dragMonitor {
-            NSEvent.removeMonitor(monitor)
-        }
-        if let monitor = mouseUpMonitor {
-            NSEvent.removeMonitor(monitor)
-        }
-    }
-    
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+        activationObserver = nil
     }
 }

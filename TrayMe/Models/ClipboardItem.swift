@@ -1,103 +1,86 @@
-//
-//  ClipboardItem.swift
-//  TrayMe
-//
-
 import Foundation
-import AppKit
 
-struct ClipboardItem: Identifiable, Codable, Equatable {
-    let id: UUID
-    let content: String
-    let timestamp: Date
-    var isFavorite: Bool
-    let type: ClipboardType
-    
-    // Image cache directory - uses Caches (cleaned by system when needed)
-    private static let imageCacheDir: URL? = {
-        guard let appSupport = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        let cacheDir = appSupport.appendingPathComponent("TrayMe/ClipboardImages")
-        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
-        return cacheDir
-    }()
-    
-    // Cached formatter for performance — avoid creating one per call
-    private static let relativeDateFormatter: RelativeDateTimeFormatter = {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        return formatter
-    }()
-    
-    init(content: String, type: ClipboardType = .text, isFavorite: Bool = false) {
-        self.id = UUID()
-        self.content = content
-        self.timestamp = Date()
-        self.isFavorite = isFavorite
-        self.type = type
+nonisolated struct ClipboardItem: Identifiable, Codable, Hashable, Sendable {
+    nonisolated enum Kind: String, Codable, Sendable {
+        case text, url, code, image, file
     }
-    
-    init(id: UUID, content: String, type: ClipboardType, date: Date, isFavorite: Bool) {
+
+    let id: UUID
+    /// The copied text, a short description of an image, or file paths, one per line.
+    var content: String
+    var timestamp: Date
+    var isFavorite: Bool
+    var type: Kind
+    /// Identifies an image, so copying the same one twice doesn't add it twice.
+    var imageHash: String?
+    /// Text found in an image. Nil means it hasn't been looked for yet.
+    var recognizedText: String?
+    /// Formatting is stored next to the images, not in the JSON.
+    var hasFormatting: Bool
+    /// Looks like a password, key or card number. Kept in memory only.
+    var isSecret: Bool
+
+    init(id: UUID = UUID(), content: String, type: Kind = .text, date: Date = .now, isFavorite: Bool = false,
+         imageHash: String? = nil, recognizedText: String? = nil,
+         hasFormatting: Bool = false, isSecret: Bool = false) {
         self.id = id
         self.content = content
         self.timestamp = date
         self.isFavorite = isFavorite
         self.type = type
+        self.imageHash = imageHash
+        self.recognizedText = recognizedText
+        self.hasFormatting = hasFormatting
+        self.isSecret = isSecret
     }
-    
-    // Cache management methods
-    private func imageCachePath() -> URL? {
-        guard let cacheDir = Self.imageCacheDir else { return nil }
-        return cacheDir.appendingPathComponent("\(id.uuidString).png")
+
+    private nonisolated enum CodingKeys: String, CodingKey {
+        case id, content, timestamp, isFavorite, type, imageHash, recognizedText, hasFormatting
     }
-    
-    func saveImage(_ image: NSImage) {
-        guard let cachePath = imageCachePath(),
-              let tiffData = image.tiffRepresentation,
-              let bitmapRep = NSBitmapImageRep(data: tiffData),
-              let pngData = bitmapRep.representation(using: .png, properties: [:]) else {
-            return
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        content = try values.decode(String.self, forKey: .content)
+        timestamp = try values.decode(Date.self, forKey: .timestamp)
+        isFavorite = try values.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        // An unknown type from a newer version is shown as text instead of losing the file.
+        type = Kind(rawValue: try values.decode(String.self, forKey: .type)) ?? .text
+        imageHash = try values.decodeIfPresent(String.self, forKey: .imageHash)
+        recognizedText = try values.decodeIfPresent(String.self, forKey: .recognizedText)
+        hasFormatting = try values.decodeIfPresent(Bool.self, forKey: .hasFormatting) ?? false
+        isSecret = false
+    }
+
+    // MARK: Display
+
+    /// Short text for one row. The cost doesn't grow with the size of the clip.
+    var summary: String {
+        if isSecret { return String(repeating: "•", count: 12) }
+        switch type {
+        case .file:
+            let names = fileURLs.map(\.lastPathComponent)
+            guard let first = names.first else { return content }
+            return names.count == 1 ? first : "\(first) and \(names.count - 1) more"
+        case .image:
+            if let text = recognizedText, !text.isEmpty {
+                return String(text.prefix(160)).replacingOccurrences(of: "\n", with: " ")
+            }
+            return content
+        case .text, .url, .code:
+            return String(content.prefix(400)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        try? pngData.write(to: cachePath, options: .atomic)
     }
-    
-    func loadImage() -> NSImage? {
-        guard let cachePath = imageCachePath(),
-              FileManager.default.fileExists(atPath: cachePath.path),
-              let data = try? Data(contentsOf: cachePath) else {
-            return nil
-        }
-        return NSImage(data: data)
+
+    var fileURLs: [URL] {
+        guard type == .file else { return [] }
+        return content.split(separator: "\n").map { URL(fileURLWithPath: String($0)) }
     }
-    
-    func deleteImage() {
-        guard let cachePath = imageCachePath() else { return }
-        try? FileManager.default.removeItem(at: cachePath)
-    }
-    
-    // Helper to get NSImage from cache
-    var image: NSImage? {
-        guard type == .image else { return nil }
-        return loadImage()
-    }
-    
-    enum ClipboardType: String, Codable {
-        case text
-        case url
-        case code
-        case image
-    }
-    
-    var displayContent: String {
-        let maxLength = 100
-        if content.count > maxLength {
-            return String(content.prefix(maxLength)) + "..."
-        }
-        return content
-    }
-    
-    var timeAgo: String {
-        return Self.relativeDateFormatter.localizedString(for: timestamp, relativeTo: Date())
+
+    func matches(_ query: String) -> Bool {
+        if isSecret { return false }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        if content.range(of: query, options: options) != nil { return true }
+        return recognizedText?.range(of: query, options: options) != nil
     }
 }

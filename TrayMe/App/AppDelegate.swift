@@ -1,0 +1,138 @@
+import AppKit
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var core: Core?
+    private var statusItem: NSStatusItem?
+
+    /// Everything that lives as long as the app.
+    private struct Core {
+        let settings: AppSettings
+        let clipboard: ClipboardManager
+        let files: FilesManager
+        let notes: NotesManager
+        let model: PanelModel
+        let panel: MainPanel
+        let hotkey: GlobalHotkey
+        let edge: EdgeActivator
+        let windows: Windows
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Unit tests run inside the app and make their own managers.
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+
+        NSApp.setActivationPolicy(.accessory)
+        let settings = AppSettings(defaults: Self.defaults)
+        let clipboard = ClipboardManager(settings: settings)
+        let files = FilesManager(settings: settings)
+        let notes = NotesManager(sort: settings.noteSort)
+        let model = PanelModel(settings: settings, clipboard: clipboard, files: files, notes: notes)
+        let panel = MainPanel(model: model)
+        let core = Core(
+            settings: settings, clipboard: clipboard, files: files, notes: notes, model: model, panel: panel,
+            hotkey: GlobalHotkey { panel.toggle() },
+            edge: EdgeActivator(
+                onScroll: { panel.show() },
+                onFileDrag: { if settings.filesEnabled { panel.show(pane: .files, forDrag: true) } }
+            ),
+            windows: Windows(settings: settings, clipboard: clipboard)
+        )
+        self.core = core
+
+        model.showSettings = { [weak self] in self?.showSettings() }
+        model.editImage = { core.windows.editImage($0) }
+        settings.onChange = { [weak self] in self?.applySettings() }
+        applySettings()
+        makeStatusItem()
+        Task { await files.restoreAccess() }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard core?.windows.hasUnsavedImages == true else { return .terminateNow }
+        NSApp.activate()
+        return Windows.discardAlert().runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        core?.notes.flush()
+        core?.clipboard.flush()
+        core?.files.flush()
+    }
+
+    /// Opening the app again, for example from Finder, shows the panel.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        core?.panel.show()
+        return false
+    }
+
+    /// Demo data comes with its own settings.
+    private static var defaults: UserDefaults {
+        guard let name = AppPaths.demoName else { return .standard }
+        return UserDefaults(suiteName: "com.openprai.TrayMe." + name) ?? .standard
+    }
+
+    // MARK: Settings
+
+    func showSettings() {
+        core?.panel.hide()
+        core?.windows.showSettings()
+    }
+
+    /// Brings everything in line with the settings. Safe to call at any time.
+    private func applySettings() {
+        guard let core else { return }
+        let settings = core.settings
+        let isAccepted = core.hotkey.set(
+            settings.hotkeyEnabled && !settings.isRecordingHotkey ? settings.hotkey : nil
+        )
+        settings.hotkeyWasRefused = !isAccepted
+        core.edge.isEnabled = settings.opensAtTopEdge
+        core.clipboard.applySettings()
+        core.panel.applySettings()
+        statusItem?.button?.appearsDisabled = !settings.clipboardEnabled
+    }
+
+    // MARK: Menu bar icon
+
+    private func makeStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(systemSymbolName: "tray.2.fill", accessibilityDescription: "TrayMe")
+        item.button?.target = self
+        item.button?.action = #selector(statusItemClicked)
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        statusItem = item
+        applySettings()
+    }
+
+    @objc private func statusItemClicked() {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            showMenu()
+        } else {
+            core?.panel.toggle()
+        }
+    }
+
+    private func showMenu() {
+        guard let core, let statusItem else { return }
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector, key: String = "") {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: key).target = self
+        }
+        add("Open TrayMe", #selector(openPanel))
+        add(core.settings.clipboardEnabled ? "Pause Clipboard" : "Resume Clipboard", #selector(toggleClipboard))
+        menu.addItem(.separator())
+        add("Settings…", #selector(openSettingsFromMenu), key: ",")
+        add("Quit TrayMe", #selector(quit), key: "q")
+        // The menu is attached only while it is open, so a normal click still opens the panel.
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    @objc private func openPanel() { core?.panel.show() }
+    @objc private func toggleClipboard() { core?.settings.clipboardEnabled.toggle() }
+    @objc private func openSettingsFromMenu() { showSettings() }
+    @objc private func quit() { NSApp.terminate(nil) }
+}

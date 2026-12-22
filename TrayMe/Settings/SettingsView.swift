@@ -1,371 +1,200 @@
-//
-//  SettingsView.swift
-//  TrayMe
-//
-
+import AppKit
+import ServiceManagement
 import SwiftUI
-import Carbon.HIToolbox
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
-    @EnvironmentObject var settings: AppSettings
-    
-    var body: some View {
-        TabView {
-            GeneralSettingsView()
-                .environmentObject(settings)
-                .tabItem {
-                    Label("General", systemImage: "gearshape")
-                }
-            
-            ClipboardSettingsView()
-                .environmentObject(settings)
-                .tabItem {
-                    Label("Clipboard", systemImage: "doc.on.clipboard")
-                }
-            
-            FilesSettingsView()
-                .environmentObject(settings)
-                .tabItem {
-                    Label("Files", systemImage: "folder")
-                }
-            
-            NotesSettingsView()
-                .environmentObject(settings)
-                .tabItem {
-                    Label("Notes", systemImage: "note.text")
-                }
-        }
-        .frame(width: 500, height: 400)
-    }
-}
+    @Bindable var settings: AppSettings
 
-struct GeneralSettingsView: View {
-    @EnvironmentObject var settings: AppSettings
-    
     var body: some View {
         Form {
-            Section {
-                Toggle("Enable mouse activation at top of screen", isOn: $settings.enableMouseActivation)
-                    .help("Move mouse to top of screen to show TrayMe")
-                
-                Toggle("Enable hotkey activation", isOn: $settings.enableHotkeyActivation)
-                    .help("Use keyboard shortcut to toggle TrayMe")
-                
-                HStack {
-                    Text("Hotkey:")
-                    
-                    Spacer()
-                    
-                    HotkeyRecorderView(
-                        keyCode: $settings.hotkeyKeyCode,
-                        modifierFlags: $settings.hotkeyModifierFlags
-                    )
+            Section("General") {
+                LaunchAtLoginToggle()
+                Toggle(isOn: $settings.opensAtTopEdge) {
+                    Text("Open from the top edge")
+                    Text("Scroll up at the top of the screen, or drag a file there.")
                 }
-                .disabled(!settings.enableHotkeyActivation)
-            } header: {
-                Label("Activation", systemImage: "bolt.fill")
-                    .font(.headline)
+                Toggle("Open with a keyboard shortcut", isOn: $settings.hotkeyEnabled)
+                if settings.hotkeyEnabled {
+                    LabeledContent {
+                        HotkeyRecorder(settings: settings)
+                    } label: {
+                        Text("Shortcut")
+                        if settings.hotkeyWasRefused { Text("This shortcut is taken. Try another one.") }
+                    }
+                }
+                if settings.panes.count > 1 {
+                    Picker("Start in", selection: $settings.startPane) {
+                        ForEach(settings.panes) { Text($0.title).tag($0) }
+                    }
+                }
+                PercentSlider(title: "Width", value: $settings.panelWidth, range: AppSettings.panelWidthRange)
+                PercentSlider(title: "Height", value: $settings.panelHeight, range: AppSettings.panelHeightRange)
             }
-            
-            Section {
-                Picker("Default tab:", selection: $settings.defaultTab) {
-                    Text("Clipboard").tag("clipboard")
-                    Text("Files").tag("files")
-                    Text("Notes").tag("notes")
+
+            Section("Clipboard") {
+                Toggle("Record what I copy", isOn: $settings.clipboardEnabled)
+                Stepper(value: $settings.clipboardLimit, in: AppSettings.clipboardLimitRange, step: 10) {
+                    LabeledContent("Keep the last", value: "\(settings.clipboardLimit) clips")
                 }
-                .pickerStyle(.radioGroup)
-                
-                HStack {
-                    Text("Panel size:")
-                    Slider(value: $settings.panelWidth, in: 600...1400, step: 50)
-                    Text("\(Int(settings.panelWidth))px")
-                        .font(.system(.body, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 50, alignment: .trailing)
-                }
-            } header: {
-                Label("Appearance", systemImage: "paintbrush.fill")
-                    .font(.headline)
+                Toggle("Make text in copied images searchable", isOn: $settings.readsTextInImages)
             }
-            
+
             Section {
-                HStack {
-                    Text("Version:")
-                    Spacer()
-                    Text("1.0.0")
-                        .foregroundStyle(.secondary)
-                }
-                
-                Text("TrayMe — Your productivity tray")
-                    .foregroundStyle(.secondary)
+                Toggle("Skip password apps", isOn: $settings.skipsPasswordApps)
+                if settings.skipsPasswordApps { ExcludedApps(settings: settings) }
+                Toggle("Hide clips that look like passwords or card numbers", isOn: $settings.protectsSecrets)
             } header: {
-                Label("About", systemImage: "info.circle.fill")
-                    .font(.headline)
+                Text("Privacy")
+            } footer: {
+                Text("Hidden clips are never saved to disk and are deleted after 10 minutes. "
+                     + "Everything stays on this Mac.")
+            }
+
+            Section("Files") {
+                Toggle("Show files", isOn: $settings.filesEnabled)
+                if settings.filesEnabled {
+                    Toggle("Keep copies of added files", isOn: $settings.copiesFiles)
+                    Stepper(value: $settings.filesLimit, in: AppSettings.filesLimitRange, step: 5) {
+                        LabeledContent("Hold up to", value: "\(settings.filesLimit) files")
+                    }
+                }
+            }
+
+            Section("Notes") {
+                Toggle("Show notes", isOn: $settings.notesEnabled)
+            }
+
+            Section {
+                LabeledContent("Version", value: Self.version)
             }
         }
         .formStyle(.grouped)
-        .padding(20)
+        .frame(minWidth: 460, idealWidth: 480, minHeight: 420, idealHeight: 640)
+    }
+
+    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+}
+
+private struct PercentSlider: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack {
+                Slider(value: $value, in: range, step: 0.05)
+                    .frame(width: 160)
+                    .accessibilityLabel(title)
+                Text(value, format: .percent.precision(.fractionLength(0)))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, alignment: .trailing)
+            }
+        }
     }
 }
 
-// MARK: - Hotkey Recorder
+private struct LaunchAtLoginToggle: View {
+    @State private var isOn = SMAppService.mainApp.status == .enabled
+    @State private var error: String?
 
-struct HotkeyRecorderView: View {
-    @Binding var keyCode: UInt32
-    @Binding var modifierFlags: UInt32
-    @State private var isRecording = false
-    
-    private var displayString: String {
-        var parts: [String] = []
-        if modifierFlags & UInt32(controlKey) != 0 { parts.append("⌃") }
-        if modifierFlags & UInt32(optionKey) != 0 { parts.append("⌥") }
-        if modifierFlags & UInt32(shiftKey) != 0 { parts.append("⇧") }
-        if modifierFlags & UInt32(cmdKey) != 0 { parts.append("⌘") }
-        parts.append(AppSettings.keyCodeToString(keyCode))
-        return parts.joined()
-    }
-    
     var body: some View {
-        HStack(spacing: 8) {
-            Text(isRecording ? "Press shortcut…" : displayString)
-                .font(.system(size: 13, weight: .medium, design: .rounded))
-                .foregroundStyle(isRecording ? .secondary : .primary)
-                .frame(minWidth: 120, alignment: .center)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isRecording ? Color.accentColor.opacity(0.1) : Color.primary.opacity(0.05))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(isRecording ? Color.accentColor : Color.primary.opacity(0.15), lineWidth: 1)
-                )
-            
-            if isRecording {
-                Button("Cancel") {
-                    isRecording = false
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+        Toggle(isOn: Binding(get: { isOn }, set: change)) {
+            Text("Open at login")
+            if let error { Text(error) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            isOn = SMAppService.mainApp.status == .enabled
+        }
+    }
+
+    private func change(_ wanted: Bool) {
+        do {
+            if wanted {
+                try SMAppService.mainApp.register()
             } else {
-                Button("Record") {
-                    isRecording = true
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                try SMAppService.mainApp.unregister()
             }
+            error = SMAppService.mainApp.status == .requiresApproval
+                ? "Allow TrayMe in System Settings, under Login Items." : nil
+        } catch {
+            self.error = error.localizedDescription
         }
-        .background(
-            HotkeyRecorderNSView(
-                isRecording: $isRecording,
-                keyCode: $keyCode,
-                modifierFlags: $modifierFlags
-            )
-            .frame(width: 0, height: 0)
-        )
+        isOn = SMAppService.mainApp.status == .enabled
     }
 }
 
-// NSView-based key event interceptor for hotkey recording
-struct HotkeyRecorderNSView: NSViewRepresentable {
-    @Binding var isRecording: Bool
-    @Binding var keyCode: UInt32
-    @Binding var modifierFlags: UInt32
-    
-    func makeNSView(context: Context) -> HotkeyRecorderKeyView {
-        let view = HotkeyRecorderKeyView()
-        view.delegate = context.coordinator
-        return view
-    }
-    
-    func updateNSView(_ nsView: HotkeyRecorderKeyView, context: Context) {
-        nsView.isRecordingHotkey = isRecording
-        if isRecording {
-            nsView.window?.makeFirstResponder(nsView)
-        }
-    }
-    
-    func makeCoordinator() -> Coordinator {
-        Coordinator(self)
-    }
-    
-    class Coordinator: NSObject, HotkeyRecorderKeyViewDelegate {
-        let parent: HotkeyRecorderNSView
-        
-        init(_ parent: HotkeyRecorderNSView) {
-            self.parent = parent
-        }
-        
-        func hotkeyRecorded(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) {
-            DispatchQueue.main.async {
-                self.parent.keyCode = UInt32(keyCode)
-                self.parent.modifierFlags = AppSettings.carbonModifiers(from: modifiers)
-                self.parent.isRecording = false
-            }
-        }
-        
-        func hotkeyCancelled() {
-            DispatchQueue.main.async {
-                self.parent.isRecording = false
-            }
-        }
-    }
-}
+private struct ExcludedApps: View {
+    @Bindable var settings: AppSettings
 
-protocol HotkeyRecorderKeyViewDelegate: AnyObject {
-    func hotkeyRecorded(keyCode: UInt16, modifiers: NSEvent.ModifierFlags)
-    func hotkeyCancelled()
-}
-
-class HotkeyRecorderKeyView: NSView {
-    weak var delegate: HotkeyRecorderKeyViewDelegate?
-    var isRecordingHotkey = false
-    
-    override var acceptsFirstResponder: Bool { true }
-    
-    override func keyDown(with event: NSEvent) {
-        guard isRecordingHotkey else {
-            super.keyDown(with: event)
-            return
-        }
-        
-        // Escape cancels recording
-        if event.keyCode == 53 {
-            delegate?.hotkeyCancelled()
-            return
-        }
-        
-        // Require at least one modifier key (Cmd, Ctrl, Opt)
-        let mods = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        let hasRequiredModifier = mods.contains(.command) || mods.contains(.control) || mods.contains(.option)
-        
-        guard hasRequiredModifier else {
-            // Don't accept bare keys or shift-only combos
-            NSSound.beep()
-            return
-        }
-        
-        delegate?.hotkeyRecorded(keyCode: event.keyCode, modifiers: mods)
+    /// Built-in entries stay out of the way. Only apps the person added are listed.
+    private var added: [String] {
+        settings.excludedApps.filter { !AppSettings.passwordApps.contains($0) }
     }
-}
 
-struct ClipboardSettingsView: View {
-    @EnvironmentObject var settings: AppSettings
-    
     var body: some View {
-        Form {
-            Section {
-                Toggle("Enable clipboard manager", isOn: $settings.clipboardEnabled)
-                
-                HStack {
-                    Text("Max history items:")
-                    Slider(value: Binding(
-                        get: { Double(settings.clipboardMaxHistory) },
-                        set: { settings.clipboardMaxHistory = Int($0) }
-                    ), in: 10...500, step: 10)
-                    Text("\(settings.clipboardMaxHistory)")
-                        .font(.system(.body, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 40, alignment: .trailing)
-                }
-                .disabled(!settings.clipboardEnabled)
-                
-                Toggle("Ignore password managers", isOn: $settings.ignorePasswordManagers)
-                    .help("Don't track clipboard when copying from 1Password, LastPass, etc.")
-                    .disabled(!settings.clipboardEnabled)
-            } header: {
-                Label("Clipboard Manager", systemImage: "doc.on.clipboard.fill")
-                    .font(.headline)
-            }
-            
-            Section {
-                Label("Clipboard data is stored locally on your Mac", systemImage: "lock.shield.fill")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                
-                Label("No data is sent to external servers", systemImage: "network.slash")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } header: {
-                Label("Privacy", systemImage: "hand.raised.fill")
-                    .font(.headline)
+        ForEach(added, id: \.self) { id in
+            LabeledContent {
+                Button("Remove") { settings.excludedApps.removeAll { $0 == id } }
+                    .controlSize(.small)
+            } label: {
+                Text(Self.name(of: id))
             }
         }
-        .formStyle(.grouped)
-        .padding(20)
+        Button("Skip Another App…", action: add)
+    }
+
+    private func add() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Skip"
+        guard panel.runModal() == .OK else { return }
+        for id in panel.urls.compactMap({ Bundle(url: $0)?.bundleIdentifier })
+        where !settings.excludedApps.contains(id) {
+            settings.excludedApps.append(id)
+        }
+    }
+
+    private static func name(of id: String) -> String {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return id }
+        return FileManager.default.displayName(atPath: url.path)
     }
 }
 
-struct FilesSettingsView: View {
-    @EnvironmentObject var settings: AppSettings
-    
-    var body: some View {
-        Form {
-            Section {
-                Toggle("Enable files hub", isOn: $settings.filesEnabled)
-                
-                HStack {
-                    Text("Max stored files:")
-                    Slider(value: Binding(
-                        get: { Double(settings.filesMaxStorage) },
-                        set: { settings.filesMaxStorage = Int($0) }
-                    ), in: 10...100, step: 5)
-                    Text("\(settings.filesMaxStorage)")
-                        .font(.system(.body, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 40, alignment: .trailing)
-                }
-                .disabled(!settings.filesEnabled)
-            } header: {
-                Label("Files Hub", systemImage: "folder.fill")
-                    .font(.headline)
-            }
-            
-            Section {
-                Label("Files are referenced, not copied", systemImage: "link")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                
-                Label("Moving or deleting the original file will break the reference", systemImage: "exclamationmark.triangle")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } header: {
-                Label("Storage", systemImage: "internaldrive.fill")
-                    .font(.headline)
-            }
-        }
-        .formStyle(.grouped)
-        .padding(20)
-    }
-}
+private struct HotkeyRecorder: View {
+    let settings: AppSettings
+    @State private var monitor: Any?
 
-struct NotesSettingsView: View {
-    @EnvironmentObject var settings: AppSettings
-    
     var body: some View {
-        Form {
-            Section {
-                Toggle("Enable quick notes", isOn: $settings.notesEnabled)
-                
-                Toggle("Sync with iCloud", isOn: $settings.notesSyncWithiCloud)
-                    .help("Sync notes across your Apple devices")
-                    .disabled(!settings.notesEnabled || true)
-            } header: {
-                Label("Quick Notes", systemImage: "note.text")
-                    .font(.headline)
-            }
-            
-            Section {
-                Label("Notes are stored locally in Application Support", systemImage: "folder.badge.gearshape")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            } header: {
-                Label("Storage", systemImage: "internaldrive.fill")
-                    .font(.headline)
-            }
+        Button(monitor == nil ? settings.hotkey.displayString : "Type a shortcut…") {
+            monitor == nil ? start() : stop()
         }
-        .formStyle(.grouped)
-        .padding(20)
+        .help("Click, then press the new shortcut. Escape cancels.")
+        .onDisappear(perform: stop)
+    }
+
+    private func start() {
+        settings.isRecordingHotkey = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == KeyCode.escape {
+                stop()
+            } else if let hotkey = Hotkey(event: event) {
+                settings.hotkey = hotkey
+                stop()
+            } else {
+                NSSound.beep()
+            }
+            return nil
+        }
+    }
+
+    private func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        if settings.isRecordingHotkey { settings.isRecordingHotkey = false }
     }
 }

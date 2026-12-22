@@ -1,136 +1,141 @@
-//
-//  NotesManager.swift
-//  TrayMe
-//
+import Foundation
+import Observation
 
-import SwiftUI
-import Combine
+/// Owns the notes. Every keystroke goes straight into the model and is saved
+/// in the background, so switching notes or quitting can't lose text.
+@Observable
+final class NotesManager {
+    private(set) var notes: [Note] = []
+    private(set) var selectedID: Note.ID?
+    /// Set when the saved notes could not be read or written.
+    private(set) var problem: StorageProblem?
 
-class NotesManager: ObservableObject {
-    @Published var notes: [Note] = []
-    @Published var searchText: String = ""
-    @Published var selectedNote: Note?
-    
-    // Debounce save operations
-    private var saveWorkItem: DispatchWorkItem?
-    private let saveDebounceInterval: TimeInterval = 0.5
-    
-    init() {
-        loadFromDisk()
-        
-        // Create a default note if empty
-        if notes.isEmpty {
-            let newNote = Note(title: "", content: "")
-            notes.insert(newNote, at: 0)
-            selectedNote = newNote
-            saveToDisk()
+    var searchText = ""
+    var sort: NoteSort { didSet { if sort != oldValue { resort() } } }
+
+    @ObservationIgnored private let store: JSONStore<[Note]>
+
+    init(store: JSONStore<[Note]> = JSONStore(url: AppPaths.notesFile), sort: NoteSort = .modified) {
+        self.store = store
+        self.sort = sort
+        switch store.load() {
+        case .missing:
+            break
+        case .value(let saved):
+            notes = saved
+        case .recovered(let saved, let copy):
+            notes = saved
+            if let copy { problem = .recovered(copy) }
+        case .unreadable(let copy):
+            problem = .unreadable(copy)
+        }
+        resort()
+        if notes.isEmpty { notes = [Note()] }
+        selectedID = notes.first?.id
+        store.onFailure { [weak self] message in
+            Task { @MainActor [weak self] in self?.problem = .saving(message) }
         }
     }
-    
-    func createNote() -> Note {
-        let newNote = Note(title: "", content: "")
-        notes.insert(newNote, at: 0)
-        selectedNote = newNote
-        saveToDisk()
-        return newNote
-    }
-    
-    func updateNote(_ note: Note, title: String? = nil, content: String? = nil) {
-        if let index = notes.firstIndex(where: { $0.id == note.id }) {
-            notes[index].update(title: title, content: content)
-            debouncedSave()
-        }
-    }
-    
-    func deleteNote(_ note: Note) {
-        notes.removeAll { $0.id == note.id }
-        
-        if selectedNote?.id == note.id {
-            selectedNote = notes.first
-        }
-        
-        saveToDisk()
-    }
-    
-    func togglePin(_ note: Note) {
-        if let index = notes.firstIndex(where: { $0.id == note.id }) {
-            notes[index].isPinned.toggle()
-            
-            // Re-sort: pinned notes first, then by modification date
-            notes.sort { (note1, note2) -> Bool in
-                if note1.isPinned != note2.isPinned {
-                    return note1.isPinned
-                }
-                return note1.modifiedDate > note2.modifiedDate
-            }
-            
-            saveToDisk()
-        }
-    }
-    
-    var filteredNotes: [Note] {
-        if searchText.isEmpty {
-            return notes
-        }
+
+    // MARK: Reading
+
+    var selected: Note? { notes.first { $0.id == selectedID } }
+
+    var visibleNotes: [Note] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return notes }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
         return notes.filter {
-            $0.title.localizedCaseInsensitiveContains(searchText) ||
-            $0.content.localizedCaseInsensitiveContains(searchText)
+            $0.title.range(of: query, options: options) != nil
+                || $0.content.range(of: query, options: options) != nil
         }
     }
-    
-    var pinnedNotes: [Note] {
-        notes.filter { $0.isPinned }
+
+    // MARK: Changing
+
+    func select(_ id: Note.ID) {
+        guard notes.contains(where: { $0.id == id }) else { return }
+        selectedID = id
     }
-    
-    var unpinnedNotes: [Note] {
-        notes.filter { !$0.isPinned }
+
+    /// Uses the open note when it is still empty, so blank notes don't pile up.
+    @discardableResult
+    func create() -> Note.ID {
+        searchText = ""
+        if let selected, selected.isEmpty { return selected.id }
+        let note = Note()
+        let position = notes.firstIndex { !$0.isPinned } ?? notes.count
+        notes.insert(note, at: position)
+        selectedID = note.id
+        save()
+        return note.id
     }
-    
-    // MARK: - Persistence
-    
-    private var saveURL: URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let appFolder = appSupport.appendingPathComponent("TrayMe", isDirectory: true)
-        try? FileManager.default.createDirectory(at: appFolder, withIntermediateDirectories: true)
-        return appFolder.appendingPathComponent("notes.json")
-    }
-    
-    private func debouncedSave() {
-        saveWorkItem?.cancel()
-        let workItem = DispatchWorkItem { [weak self] in
-            self?.performSave()
+
+    /// Does nothing when the text is the same, so opening a note never changes its date.
+    func edit(_ id: Note.ID, title: String? = nil, content: String? = nil) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        var changed = false
+        if let title, notes[index].title != title {
+            notes[index].title = title
+            changed = true
         }
-        saveWorkItem = workItem
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + saveDebounceInterval, execute: workItem)
-    }
-    
-    func saveToDisk() {
-        saveWorkItem?.cancel()
-        performSave()
-    }
-    
-    private func performSave() {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        
-        // Capture notes on current thread to avoid race
-        let notesToSave = notes
-        
-        if let data = try? encoder.encode(notesToSave) {
-            try? data.write(to: saveURL, options: .atomic)
+        if let content, notes[index].content != content {
+            notes[index].content = content
+            changed = true
         }
+        guard changed else { return }
+        notes[index].modifiedDate = .now
+        save()
     }
-    
-    func loadFromDisk() {
-        guard FileManager.default.fileExists(atPath: saveURL.path) else { return }
-        
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        
-        if let data = try? Data(contentsOf: saveURL),
-           let decoded = try? decoder.decode([Note].self, from: data) {
-            self.notes = decoded
-            self.selectedNote = decoded.first
-        }
+
+    func togglePin(_ id: Note.ID) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[index].isPinned.toggle()
+        resort()
+        save()
+    }
+
+    func duplicate(_ id: Note.ID) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        let original = notes[index]
+        let title = original.title.isEmpty ? "" : original.title + " copy"
+        let copy = Note(title: title, content: original.content)
+        notes.insert(copy, at: index + 1)
+        selectedID = copy.id
+        resort()
+        save()
+    }
+
+    /// Returns a closure that brings the note back.
+    @discardableResult
+    func delete(_ id: Note.ID) -> (() -> Void)? {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return nil }
+        let removed = notes.remove(at: index)
+        if notes.isEmpty { notes = [Note()] }
+        if selectedID == id { selectedID = notes[min(index, notes.count - 1)].id }
+        save()
+        return { [weak self] in self?.restore(removed) }
+    }
+
+    private func restore(_ note: Note) {
+        guard !notes.contains(where: { $0.id == note.id }) else { return }
+        notes.removeAll { $0.isEmpty && !$0.isPinned }
+        notes.append(note)
+        selectedID = note.id
+        resort()
+        save()
+    }
+
+    /// Called when the order may change: never while typing, so rows don't jump.
+    func resort() {
+        notes.sort(by: sort.areInOrder)
+    }
+
+    func dismissProblem() { problem = nil }
+
+    func flush() { store.flush() }
+
+    private func save() {
+        store.save(notes.filter { !$0.isEmpty || $0.isPinned })
     }
 }
