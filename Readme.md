@@ -81,9 +81,23 @@ The **TrayMe Demo** scheme uses a separate data folder, so you can try things wi
 | `TrayMe/Editor` | The image editor |
 | `TrayMeTests` | Tests |
 | `site` | [trayme.openprai.com](https://trayme.openprai.com). Cloudflare Pages publishes it when `main` changes |
+| `scripts` | The upload to TestFlight |
+| `docs` | How to release TrayMe and look after its website |
 
 Three rules keep the app quick and safe:
 
 1. Reading, writing, decoding and searching never happen on the main thread.
 2. A saved file that can't be read is set aside, never overwritten.
 3. The preview and the export of an edited image use the same drawing code.
+
+## Release it
+
+```
+bash ~/Documents/projects/TrayMe/scripts/upload-testflight.sh
+```
+
+This builds the committed code and uploads it to TestFlight. It submits nothing for review. Raise the build number first.
+
+- [docs/RELEASE.md](docs/RELEASE.md): every step from finished code to the App Store, and what to do when the upload stops
+- [docs/APP_STORE.md](docs/APP_STORE.md): store texts, screenshots and what is still open
+- [docs/WEBSITE.md](docs/WEBSITE.md): how the website is published and changed

@@ -5,11 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TrayMe: clipboard, files and notes for Mac</title>
 <meta name="description" content="TrayMe is a free Mac app that keeps your clipboard history, a shelf for files and quick notes in one panel at the top of your screen.">
+<meta name="theme-color" content="#0c1328">
 <link rel="canonical" href="https://trayme.openprai.com/">
 <link rel="icon" href="/assets/icon-180.png">
 <link rel="apple-touch-icon" href="/assets/icon-180.png">
+<link rel="preload" href="/assets/mona-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/styles.css">
-<meta property="og:title" content="TrayMe: clipboard, files and notes for Mac">
+<meta property="og:title" content="TrayMe: the top of your screen, put to work">
 <meta property="og:description" content="TrayMe is a free Mac app that keeps your clipboard history, a shelf for files and quick notes in one panel at the top of your screen.">
 <meta property="og:image" content="https://trayme.openprai.com/assets/share.png">
 <meta property="og:url" content="https://trayme.openprai.com/">
@@ -20,91 +22,256 @@
 </script>
 <script src="/assets/site.js" defer></script>
 </head>
-<body>
+<body class="home">
+<svg class="sprite" aria-hidden="true">
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.6 2.6 5.5 6 .8-4.4 4.1 1.1 6L12 17.1 6.7 20l1.1-6L3.4 9.9l6-.8z"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9 6.5V4h6v2.5M6.5 6.5 7.3 20h9.400l.8-13.5M10 10.5v6M14 10.5v6"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 1 0-5.7l3.3-3.3a4 4 0 0 1 5.7 5.7l-1.8 1.8M14 10a4 4 0 0 1 0 5.7L10.7 19A4 4 0 0 1 5 13.3l1.8-1.8"/></symbol>
+<symbol id="i-text" viewBox="0 0 24 24"><path d="M4 6h16M4 10h11M4 14h16M4 18h8"/></symbol>
+<symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="m3.8 7 8.200 6.5L20.200 7"/></symbol>
+<symbol id="i-code" viewBox="0 0 24 24"><path d="m7.5 8-4 4 4 4M16.5 8l4 4-4 4M13.5 5.5l-3 13"/></symbol>
+<symbol id="i-place" viewBox="0 0 24 24"><circle cx="12" cy="6.5" r="3"/><path d="M12 9.5V18M8 15.5c-2.5.4-4 1.200-4 2.200 0 1.5 3.600 2.5 8 2.5s8-1 8-2.5c0-1-1.5-1.8-4-2.200"/></symbol>
+<symbol id="i-dots" viewBox="0 0 24 24"><path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="3"/></symbol>
+<symbol id="i-write" viewBox="0 0 24 24"><path d="M19 12v6.5a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 4 18.5v-12A1.5 1.5 0 0 1 5.5 5H12M9.5 14.5l.5-3L18.5 3l2.5 2.5-8.5 8.5z"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3.5h6l-.8 6.5 3.3 3.5h-11L9.8 10zM12 13.5V21" fill="currentColor"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6zM14 3v5h5"/></symbol>
+<symbol id="i-tray" viewBox="0 0 24 24"><path d="M4 13.5 6.200 5.8a1.600 1.600 0 0 1 1.5-1.200h8.600a1.600 1.600 0 0 1 1.5 1.200L20 13.5v4.3a1.600 1.600 0 0 1-1.600 1.600H5.600A1.600 1.600 0 0 1 4 17.8zM4 13.5h4.600c.5 0 .8.4.9.9a2.5 2.5 0 0 0 5 0c.1-.5.4-.9.9-.9H20"/></symbol>
+<symbol id="i-scroll" viewBox="0 0 96 72"><rect x="6" y="14" width="84" height="54" rx="8"/><path d="M38 56V36M58 56V36M31 40l7-8 7 8M51 40l7-8 7 8"/></symbol>
+</svg>
 <header class="bar">
   <a class="name" href="/"><img src="/assets/icon-180.png" alt="" width="24" height="24">TrayMe</a>
+  <a href="#clipboard" class="wide">Clipboard</a>
+  <a href="#files" class="wide">Files</a>
+  <a href="#notes" class="wide">Notes</a>
   <a href="/support">Support</a>
   <a href="/privacy">Privacy</a>
-  <button id="tray" type="button" aria-label="Show or hide the TrayMe panel" aria-controls="panel" aria-expanded="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 13.5 6.2 5.8A1.6 1.6 0 0 1 7.7 4.6h8.6a1.6 1.6 0 0 1 1.5 1.2L20 13.5v4.3a1.6 1.6 0 0 1-1.6 1.6H5.6A1.6 1.6 0 0 1 4 17.8z"/><path d="M4 13.5h4.6c.5 0 .8.4.9.9a2.5 2.5 0 0 0 5 0c.1-.5.4-.9.9-.9H20"/></svg></button>
+  <button id="tray" type="button" aria-label="Show or hide the TrayMe panel" aria-controls="panel" aria-expanded="true"><svg class="ic" aria-hidden="true"><use href="#i-tray"/></svg></button>
 </header>
-<main>
-<div class="desk">
-  <div class="panel" id="panel">
-    <picture>
-      <source media="(max-width: 760px) and (prefers-color-scheme: dark)" srcset="/assets/panel-dark-small.webp" width="860" height="642">
-      <source media="(max-width: 760px)" srcset="/assets/panel-light-small.webp" width="860" height="642">
-      <source media="(prefers-color-scheme: dark)" srcset="/assets/panel-dark.webp" width="2400" height="596">
-      <img src="/assets/panel-light.webp" width="2400" height="596" fetchpriority="high" alt="The TrayMe panel under the Mac menu bar: copied text, links and a picture on the left, a shelf of seven files in the middle, and a note called Launch week on the right.">
-    </picture>
-  </div>
-  <div class="intro">
-    <h1>Your clipboard, files and notes, at the top of your screen</h1>
-    <p>TrayMe is a small Mac app that remembers what you copy, holds the files you need today and keeps your quick notes. It opens in one panel and closes when you click away.</p>
-    <p class="status">Free. Coming soon to the Mac App Store, for macOS 26 and later.</p>
-  </div>
-</div>
 
-<div class="wrap">
-  <section>
-    <h2>One panel, three jobs</h2>
-    <div class="columns">
-      <div class="clip">
-        <h3>Clipboard</h3>
-        <ul>
-          <li>Finds text, links, code, images and files you copied earlier</li>
-          <li>Searches inside pictures, and understands “images yesterday” or “from Safari”</li>
-          <li>Copies text in another form, such as plain, sorted or upper case</li>
-          <li>Edits images: draw, label, redact, crop and resize</li>
-        </ul>
+<main>
+<section class="hero">
+  <div class="app drop" id="panel" role="group" aria-label="TrayMe panel, a working demonstration">
+    <div class="tabs" role="group" aria-label="Part of the panel"><button type="button" data-show="clipboard" aria-pressed="true">Clipboard</button><button type="button" data-show="files" aria-pressed="false">Files</button><button type="button" data-show="notes" aria-pressed="false">Notes</button></div>
+    <div class="pane" data-pane="clipboard">
+      <div class="tools"><label class="find"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" placeholder="Search clipboard" aria-label="Search clipboard" autocomplete="off" spellcheck="false"></label><svg class="ic quiet" aria-hidden="true"><use href="#i-star"/></svg><svg class="ic quiet" aria-hidden="true"><use href="#i-trash"/></svg></div>
+      <div class="faves"><span><svg class="ic" aria-hidden="true"><use href="#i-place"/></svg>48 Harbor Lane, Portla…</span><span><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg>Thanks for the quick re…</span></div>
+      <ul class="clips">
+        <li><button class="clip" type="button" data-kind="image" data-app="Preview" data-day="today" aria-current=true><span class="lead"><img src="/assets/shelf/lemons.webp" alt="" width="32" height="32" loading="lazy"></span><span class="what">Image (864×1152)</span><span class="age">1m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="link" data-app="Safari" data-day="today"><span class="lead"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg></span><span class="what">https://www.example.com/spring-fair</span><span class="age">5m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="text" data-app="Messages" data-day="today"><span class="lead"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg></span><span class="what">Can we move the tasting to Thursday at 4? The bakery closes early on Friday.</span><span class="age">13m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="image" data-app="Safari" data-day="today"><span class="lead"><img src="/assets/shelf/booking.webp" alt="" width="32" height="32" loading="lazy"></span><span class="what">Red Cabin Lake Ellis, 4 guests Arrive Friday, June 12 Leave Monday, June 15 Door code 481526</span><span class="age">24m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="mail" data-app="Mail" data-day="today"><span class="lead"><svg class="ic" aria-hidden="true"><use href="#i-mail"/></svg></span><span class="what">orders@example.com</span><span class="age">31m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="code" data-app="Xcode" data-day="today"><span class="lead"><svg class="ic" aria-hidden="true"><use href="#i-code"/></svg></span><span class="what mono">let total = items.reduce(0) { $0 + $1.price }</span><span class="age">47m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="image" data-app="Photos" data-day="today"><span class="lead"><img src="/assets/shelf/coffee.webp" alt="" width="32" height="32" loading="lazy"></span><span class="what">Image (1152×864)</span><span class="age">58m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="text" data-app="Mail" data-day="today"><span class="lead"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg></span><span class="what">Invoice 2047 is paid. Thank you, and see you at the fair!</span><span class="age">1h ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="link" data-app="Safari" data-day="today"><span class="lead"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg></span><span class="what">https://www.example.com/invoice/2047</span><span class="age">1h ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="image" data-app="Preview" data-day="yesterday"><span class="lead"><img src="/assets/shelf/receipt.webp" alt="" width="32" height="32" loading="lazy"></span><span class="what">Harbor Bakery Invoice 2047 May 3, for the spring fair 60 lemon tarts 40 croissants Coffee for 80 Delivery Total $455.00</span><span class="age">19h ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="image" data-app="Photos" data-day="yesterday"><span class="lead"><img src="/assets/shelf/street.webp" alt="" width="32" height="32" loading="lazy"></span><span class="what">Image (1248×832)</span><span class="age">20h ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="image" data-app="Photos" data-day="yesterday"><span class="lead"><img src="/assets/shelf/beach.webp" alt="" width="32" height="32" loading="lazy"></span><span class="what">Image (1248×832)</span><span class="age">21h ago</span></button></li>
+      </ul>
+      <p class="none" hidden>No clips found</p>
+    </div>
+    <div class="pane" data-pane="files">
+      <div class="tools"><label class="find"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" placeholder="Search files" aria-label="Search files" autocomplete="off" spellcheck="false"></label><output class="count">13/500</output><svg class="ic quiet" aria-hidden="true"><use href="#i-dots"/></svg></div>
+      <ul class="shelf">
+        <li><button class="file" type="button" data-look="lemons"><span class="pic"><img src="/assets/shelf/lemons.webp" alt="" loading="lazy"></span><span class="label">Poster lemons.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="shapes"><span class="pic"><img src="/assets/shelf/shapes.webp" alt="" loading="lazy"></span><span class="label">Poster shapes.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="menu"><span class="pic"><img src="/assets/shelf/menu.webp" alt="" loading="lazy"></span><span class="label">Spring menu.pdf</span></button></li>
+        <li><button class="file" type="button" data-look="vase"><span class="pic"><img src="/assets/shelf/vase.webp" alt="" loading="lazy"></span><span class="label">Vase green.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="cabin"><span class="pic"><img src="/assets/shelf/cabin.webp" alt="" loading="lazy"></span><span class="label">Lake cabin.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="invoice"><span class="pic"><img src="/assets/shelf/invoice.webp" alt="" loading="lazy"></span><span class="label">Invoice 2047.pdf</span></button></li>
+        <li><button class="file" type="button" data-look="room"><span class="pic"><img src="/assets/shelf/room.webp" alt="" loading="lazy"></span><span class="label">Living room.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="street"><span class="pic"><img src="/assets/shelf/street.webp" alt="" loading="lazy"></span><span class="label">Old town.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="plan"><span class="pic"><img src="/assets/shelf/plan.webp" alt="" loading="lazy"></span><span class="label">Shop plan.pdf</span></button></li>
+        <li><button class="file" type="button" data-look="puppy"><span class="pic"><img src="/assets/shelf/puppy.webp" alt="" loading="lazy"></span><span class="label">Biscuit.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="coffee"><span class="pic"><img src="/assets/shelf/coffee.webp" alt="" loading="lazy"></span><span class="label">Breakfast.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="beach"><span class="pic"><img src="/assets/shelf/beach.webp" alt="" loading="lazy"></span><span class="label">Beach.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="booking"><span class="pic"><img src="/assets/shelf/booking.webp" alt="" loading="lazy"></span><span class="label">Cabin booking.png</span></button></li>
+      </ul>
+      <p class="none" hidden>No files found</p>
+    </div>
+    <div class="pane" data-pane="notes">
+      <div class="list">
+        <div class="tools"><label class="find"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" placeholder="Search notes" aria-label="Search notes" autocomplete="off" spellcheck="false"></label></div>
+        <ul class="notelist"></ul>
       </div>
-      <div class="file">
-        <h3>Files</h3>
-        <ul>
-          <li>Drag files to the top of the screen and pick them up later in any app</li>
-          <li>Holds up to 500 files, or 1,000 if you change it in Settings</li>
-          <li>Keeps links to your files, or its own copies if you prefer</li>
-          <li>Previews files with Quick Look</li>
-        </ul>
-      </div>
-      <div class="note">
-        <h3>Notes</h3>
-        <ul>
-          <li>Saves as you type</li>
-          <li>Pin, sort and search your notes</li>
-          <li>Shows Markdown as formatted text</li>
-          <li>Exports notes as Markdown files</li>
-        </ul>
+      <div class="page">
+        <div class="tools"><span class="gap"></span><button class="plain new" type="button" aria-label="New note"><svg class="ic" aria-hidden="true"><use href="#i-write"/></svg></button><button class="plain eye" type="button" aria-label="Show formatted text" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
+        <input class="title" aria-label="Note title" value="Spring fair" autocomplete="off">
+        <div class="view"><p>Two weeks to go.</p><p><b>Friday:</b> pick up the posters<br><b>Saturday:</b> set up from 8<br><b>Sunday:</b> doors open at 10</p><ul><li>Order 60 lemon tarts</li><li>Ask Mia to bring the long table</li><li>Print the new menu</li><li>Thank the volunteers</li></ul></div>
+        <textarea class="body" aria-label="Note text" hidden></textarea>
+        <p class="foot"><span class="words">37 words</span><span class="when">Edited 18m ago</span></p>
       </div>
     </div>
-  </section>
+  </div>
+  <div class="intro">
+    <h1>The top of your screen, put to work</h1>
+    <div class="pitch">
+      <p>TrayMe keeps what you copy, the files you need today and your quick notes in one panel. It drops down when you want it and leaves when you don’t.</p>
+      <div class="act">
+        <button class="cta" id="try" type="button">Search it for “invoice”</button>
+        <!-- When TrayMe is in the store, replace this line. See docs/WEBSITE.md. -->
+        <p class="status">Free. Coming soon to the Mac App Store, for macOS 26 and later.</p>
+      </div>
+    </div>
+  </div>
+</section>
 
-  <section>
-    <h2>Four ways to open it</h2>
-    <dl class="ways">
-      <div><dt>Scroll up</dt><dd>with the pointer at the top edge of any screen</dd></div>
-      <div><dt>Drag a file</dt><dd>to the top edge, and drop it on the shelf</dd></div>
-      <div><dt>Press <kbd>⌃⇧⌘U</kbd></dt><dd>or a shortcut that you choose</dd></div>
-      <div><dt>Click the tray icon</dt><dd>in the menu bar. The one at the top of this page works too.</dd></div>
-    </dl>
-  </section>
+<section class="ways" id="open">
+  <div class="text">
+    <h2>Four ways to pull it down</h2>
+    <p><span class="mouse">All four work on this page, too. A file you drop here stays in this tab.</span><span class="touch">On your Mac, any of these opens it.</span></p>
+  </div>
+  <ul class="tags">
+    <li class="t1"><svg class="ic" aria-hidden="true"><use href="#i-scroll"/></svg><h3>Scroll up</h3><p>with the pointer at the top edge of any screen</p></li>
+    <li class="t2"><span class="paper"><img src="/assets/shelf/cabin.webp" alt="" width="88" height="59" loading="lazy"></span><h3>Drag a file</h3><p>to the top edge, and drop it on the shelf</p></li>
+    <li class="t3"><span class="caps"><kbd>⌃</kbd><kbd>⇧</kbd><kbd>⌘</kbd><kbd>U</kbd></span><h3>Press the keys</h3><p>or choose a shortcut of your own</p></li>
+    <li class="t4"><svg class="ic" aria-hidden="true"><use href="#i-tray"/></svg><h3>Click the tray</h3><p>in the menu bar, up there on the right</p></li>
+  </ul>
+</section>
 
-  <section class="quiet">
-    <h2>Nothing leaves your Mac</h2>
-    <p>TrayMe has no account, no ads and no tracking. It has no network access at all, so it can’t send your clips, files or notes anywhere.</p>
-    <p>It skips what password managers mark as private. Clips that look like passwords or card numbers are hidden, kept off the disk and deleted after 10 minutes.</p>
-    <p><a href="/privacy">Read the privacy policy</a></p>
+<section class="clipboard" id="clipboard">
+  <div class="text">
+    <h2>Find a picture by the words inside it</h2>
+    <p>TrayMe reads the text in the pictures you copy, right on your Mac. Type one word from a receipt or a booking and there it is.</p>
+    <p class="chips" role="group" aria-label="Searches to try"><button type="button" data-query="lake">lake</button><button type="button" data-query="images yesterday">images yesterday</button><button type="button" data-query="from Safari">from Safari</button><button type="button" data-query="links">links</button></p>
+    <p class="more">Favorites stay one click away. Copy text again in another form: plain, sorted, upper case or as formatted JSON.</p>
+  </div>
+  <div class="stage">
+    <div class="app solo" id="finder">
+      <div class="pane" data-pane="clipboard">
+      <div class="tools"><label class="find"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" placeholder="Search clipboard" aria-label="Search clipboard" autocomplete="off" spellcheck="false"></label><svg class="ic quiet" aria-hidden="true"><use href="#i-star"/></svg><svg class="ic quiet" aria-hidden="true"><use href="#i-trash"/></svg></div>
+      
+      <ul class="clips">
+        <li><button class="clip" type="button" data-kind="image" data-app="Preview" data-day="today" aria-current=true><span class="lead"><img src="/assets/shelf/lemons.webp" alt="" width="32" height="32" loading="lazy"></span><span class="what">Image (864×1152)</span><span class="age">1m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="link" data-app="Safari" data-day="today"><span class="lead"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg></span><span class="what">https://www.example.com/spring-fair</span><span class="age">5m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="text" data-app="Messages" data-day="today"><span class="lead"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg></span><span class="what">Can we move the tasting to Thursday at 4? The bakery closes early on Friday.</span><span class="age">13m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="image" data-app="Safari" data-day="today"><span class="lead"><img src="/assets/shelf/booking.webp" alt="" width="32" height="32" loading="lazy"></span><span class="what">Red Cabin Lake Ellis, 4 guests Arrive Friday, June 12 Leave Monday, June 15 Door code 481526</span><span class="age">24m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="mail" data-app="Mail" data-day="today"><span class="lead"><svg class="ic" aria-hidden="true"><use href="#i-mail"/></svg></span><span class="what">orders@example.com</span><span class="age">31m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="code" data-app="Xcode" data-day="today"><span class="lead"><svg class="ic" aria-hidden="true"><use href="#i-code"/></svg></span><span class="what mono">let total = items.reduce(0) { $0 + $1.price }</span><span class="age">47m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="image" data-app="Photos" data-day="today"><span class="lead"><img src="/assets/shelf/coffee.webp" alt="" width="32" height="32" loading="lazy"></span><span class="what">Image (1152×864)</span><span class="age">58m ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="text" data-app="Mail" data-day="today"><span class="lead"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg></span><span class="what">Invoice 2047 is paid. Thank you, and see you at the fair!</span><span class="age">1h ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="link" data-app="Safari" data-day="today"><span class="lead"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg></span><span class="what">https://www.example.com/invoice/2047</span><span class="age">1h ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="image" data-app="Preview" data-day="yesterday"><span class="lead"><img src="/assets/shelf/receipt.webp" alt="" width="32" height="32" loading="lazy"></span><span class="what">Harbor Bakery Invoice 2047 May 3, for the spring fair 60 lemon tarts 40 croissants Coffee for 80 Delivery Total $455.00</span><span class="age">19h ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="image" data-app="Photos" data-day="yesterday"><span class="lead"><img src="/assets/shelf/street.webp" alt="" width="32" height="32" loading="lazy"></span><span class="what">Image (1248×832)</span><span class="age">20h ago</span></button></li>
+        <li><button class="clip" type="button" data-kind="image" data-app="Photos" data-day="yesterday"><span class="lead"><img src="/assets/shelf/beach.webp" alt="" width="32" height="32" loading="lazy"></span><span class="what">Image (1248×832)</span><span class="age">21h ago</span></button></li>
+      </ul>
+      <p class="none" hidden>No clips found</p>
+    </div>
+    </div>
+    <p class="proof" id="proof"><img src="/assets/look/booking.webp" width="1200" height="787" loading="lazy" alt="The picture that was found: a cabin booking, with the word Lake marked."><span></span></p>
+  </div>
+</section>
+
+<section class="editor">
+  <div class="text">
+    <h2>Hide the door code before you send it</h2>
+    <p>Draw, label, crop and redact a copied picture without opening another app. What you black out can’t be read back from the copy.</p>
+  </div>
+  <img src="/assets/editor.webp" srcset="/assets/editor-small.webp 900w, /assets/editor.webp 1797w" sizes="(max-width: 860px) 94vw, 66vw" width="1797" height="1340" loading="lazy" alt="TrayMe’s image editor with a cabin booking. The door code and the card number are blacked out, and an arrow with the label Ours for the weekend points at the cabin.">
+</section>
+
+<div class="pair">
+  <section class="files" id="files">
+    <div class="app solo">
+      <div class="pane" data-pane="files">
+      <div class="tools"><label class="find"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" placeholder="Search files" aria-label="Search files" autocomplete="off" spellcheck="false"></label><output class="count">13/500</output><svg class="ic quiet" aria-hidden="true"><use href="#i-dots"/></svg></div>
+      <ul class="shelf">
+        <li><button class="file" type="button" data-look="lemons"><span class="pic"><img src="/assets/shelf/lemons.webp" alt="" loading="lazy"></span><span class="label">Poster lemons.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="shapes"><span class="pic"><img src="/assets/shelf/shapes.webp" alt="" loading="lazy"></span><span class="label">Poster shapes.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="menu"><span class="pic"><img src="/assets/shelf/menu.webp" alt="" loading="lazy"></span><span class="label">Spring menu.pdf</span></button></li>
+        <li><button class="file" type="button" data-look="vase"><span class="pic"><img src="/assets/shelf/vase.webp" alt="" loading="lazy"></span><span class="label">Vase green.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="cabin"><span class="pic"><img src="/assets/shelf/cabin.webp" alt="" loading="lazy"></span><span class="label">Lake cabin.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="invoice"><span class="pic"><img src="/assets/shelf/invoice.webp" alt="" loading="lazy"></span><span class="label">Invoice 2047.pdf</span></button></li>
+        <li><button class="file" type="button" data-look="room"><span class="pic"><img src="/assets/shelf/room.webp" alt="" loading="lazy"></span><span class="label">Living room.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="street"><span class="pic"><img src="/assets/shelf/street.webp" alt="" loading="lazy"></span><span class="label">Old town.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="plan"><span class="pic"><img src="/assets/shelf/plan.webp" alt="" loading="lazy"></span><span class="label">Shop plan.pdf</span></button></li>
+        <li><button class="file" type="button" data-look="puppy"><span class="pic"><img src="/assets/shelf/puppy.webp" alt="" loading="lazy"></span><span class="label">Biscuit.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="coffee"><span class="pic"><img src="/assets/shelf/coffee.webp" alt="" loading="lazy"></span><span class="label">Breakfast.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="beach"><span class="pic"><img src="/assets/shelf/beach.webp" alt="" loading="lazy"></span><span class="label">Beach.jpg</span></button></li>
+        <li><button class="file" type="button" data-look="booking"><span class="pic"><img src="/assets/shelf/booking.webp" alt="" loading="lazy"></span><span class="label">Cabin booking.png</span></button></li>
+      </ul>
+      <p class="none" hidden>No files found</p>
+    </div>
+    </div>
+    <div class="text">
+      <h2>Park a file up top. Pick it up anywhere.</h2>
+      <p>Drag files up, switch apps, and drag them out again. The shelf holds 500 files, or 1,000 if you change it in Settings. Open one here to look at it.</p>
+    </div>
+  </section>
+  <section class="notes" id="notes">
+    <div class="app solo">
+      <div class="pane" data-pane="notes">
+      <div class="list">
+        <div class="tools"><label class="find"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" placeholder="Search notes" aria-label="Search notes" autocomplete="off" spellcheck="false"></label></div>
+        <ul class="notelist"></ul>
+      </div>
+      <div class="page">
+        <div class="tools"><span class="gap"></span><button class="plain new" type="button" aria-label="New note"><svg class="ic" aria-hidden="true"><use href="#i-write"/></svg></button><button class="plain eye" type="button" aria-label="Show formatted text" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
+        <input class="title" aria-label="Note title" value="Spring fair" autocomplete="off">
+        <div class="view"><p>Two weeks to go.</p><p><b>Friday:</b> pick up the posters<br><b>Saturday:</b> set up from 8<br><b>Sunday:</b> doors open at 10</p><ul><li>Order 60 lemon tarts</li><li>Ask Mia to bring the long table</li><li>Print the new menu</li><li>Thank the volunteers</li></ul></div>
+        <textarea class="body" aria-label="Note text" hidden></textarea>
+        <p class="foot"><span class="words">37 words</span><span class="when">Edited 18m ago</span></p>
+      </div>
+    </div>
+    </div>
+    <div class="text">
+      <h2>Write it down before it’s gone</h2>
+      <p>Notes save as you type. Pin the ones that matter, search them all, and export them as Markdown.</p>
+    </div>
   </section>
 </div>
+
+<section class="private">
+  <div class="text">
+    <h2>It can’t phone home</h2>
+    <p class="big">TrayMe has no network access, and macOS enforces that. Nothing you copy, park or write can be sent anywhere.</p>
+    <dl>
+      <div><dt>No account</dt><dd>Nothing to sign up for, no ads and no tracking.</dd></div>
+      <div><dt>Passwords stay off the disk</dt><dd>Clips that look like passwords or card numbers are hidden and deleted after 10 minutes.</dd></div>
+      <div><dt>You choose what it skips</dt><dd>Password apps are skipped from the start. Add any other app, or pause it at any time.</dd></div>
+    </dl>
+    <p><a href="/privacy">Read the privacy policy</a></p>
+  </div>
+  <img src="/assets/settings.webp" srcset="/assets/settings-small.webp 900w, /assets/settings.webp 957w" sizes="(max-width: 860px) 86vw, 480px" width="957" height="1309" loading="lazy" alt="TrayMe’s settings: skip password apps, and hide clips that look like passwords or card numbers.">
+</section>
+
+<section class="keys">
+  <h2>Your hands can stay on the keyboard</h2>
+  <dl>
+    <div><dt><kbd>⌘1</kbd><kbd>⌘2</kbd><kbd>⌘3</kbd></dt><dd>Go to clipboard, files or notes</dd></div>
+    <div><dt><kbd>⌘F</kbd></dt><dd>Search</dd></div>
+    <div><dt><kbd>Return</kbd></dt><dd>Copy the clip and close</dd></div>
+    <div><dt><kbd>⇧Return</kbd></dt><dd>Copy it as plain text and close</dd></div>
+    <div><dt><kbd>⌘E</kbd></dt><dd>Edit the clip</dd></div>
+    <div><dt><kbd>⌘D</kbd></dt><dd>Make it a favorite</dd></div>
+    <div><dt><kbd>Space</kbd></dt><dd>Look at the selected file</dd></div>
+    <div><dt><kbd>⌘N</kbd></dt><dd>Write a new note</dd></div>
+    <div><dt><kbd>Esc</kbd></dt><dd>Go back one step, then close</dd></div>
+  </dl>
+</section>
+
+<section class="last">
+  <img src="/assets/icon-512.png" alt="" width="148" height="148" loading="lazy">
+  <h2>Free, and staying out of your way</h2>
+  <!-- When TrayMe is in the store, replace this line too. See docs/WEBSITE.md. -->
+  <p>No trial, no subscription and nothing to buy inside. Coming soon to the Mac App Store, for macOS 26 and later.</p>
+</section>
 </main>
 
 <footer>
-  <div class="wrap">
-    <a href="/">Home</a>
-    <a href="/support">Support</a>
-    <a href="/privacy">Privacy</a>
-    <a href="https://openprai.com/">OpenPrAI</a>
-    <span>© 2026 Prateek Rokadiya</span>
-  </div>
+  <a href="/">Home</a>
+  <a href="/support">Support</a>
+  <a href="/privacy">Privacy</a>
+  <a href="https://openprai.com/">OpenPrAI</a>
+  <span>© 2026 Prateek Rokadiya</span>
 </footer>
+
+<dialog id="look" aria-labelledby="look-name">
+  <p class="head"><button type="button" aria-label="Close">×</button><span id="look-name"></span></p>
+  <img alt="" hidden><canvas hidden></canvas><p class="other" hidden>On your Mac, Quick Look shows what’s inside.</p>
+</dialog>
 </body>
 </html>
