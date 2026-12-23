@@ -53,15 +53,17 @@ A TestFlight build stops working after 90 days. TestFlight is also the way to tr
 1. On the version page, choose the build and check the texts and screenshots.
 2. Go through the list in [APP_STORE.md](APP_STORE.md#before-the-first-submission).
 3. Choose whether the version comes out by itself after approval or when you press the button.
-4. Press Add for Review, then submit.
+4. Press Add for Review, then Submit for Review. Apple says it can take up to 48 hours and sends an email.
+
+If Apple rejects the version, the reason is under [App Review](https://appstoreconnect.apple.com/apps/6850869294/distribution/reviewsubmissions). Answer there, or fix it, upload a new build and submit again.
 
 ## 6. After it is out
 
 - Put the App Store link on the website: see [WEBSITE.md](WEBSITE.md#when-trayme-is-in-the-store).
-- Mark the commit: `git tag v1.1 && git push origin v1.1`
+- Mark the commit of the build that came out: `git tag v1.1 0baf412 && git push origin v1.1`
 
 ## Uploads so far
 
-| Date | Version | Build | Commit |
-| --- | --- | --- | --- |
-| December 22, 2026 | 1.1 | 2 | `0baf412` |
+| Date | Version | Build | Commit | App Store |
+| --- | --- | --- | --- | --- |
+| December 22, 2026 | 1.1 | 2 | `0baf412` | Submitted December 22, 2026 |

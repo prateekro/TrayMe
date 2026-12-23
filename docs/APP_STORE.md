@@ -91,20 +91,31 @@ The app windows are real captures with made-up data. To take them again, see `lo
 
 Apple accepts one to ten pictures, in 1280 × 800, 1440 × 900, 2560 × 1600 or 2880 × 1800, without transparency.
 
+## Answers given to Apple
+
+Saved in App Store Connect on December 22, 2026. Check them again when the app changes, above all if it ever goes online.
+
+| Question | Answer |
+| --- | --- |
+| App privacy | Data Not Collected |
+| Age rating | None or No to every question, which gives 4+ |
+| Content rights | No third-party content |
+| Price | $0.00 everywhere, with the United States as the base |
+| Countries | 174. Mainland China is off, because it asks for a security assessment and an AI declaration |
+| New countries | Added by themselves |
+| After approval | The version comes out by itself |
+| Contact for App Review | Filled in, and kept only in App Store Connect |
+
 ## Before the first submission
 
-Done in App Store Connect on December 22, 2026:
+Version 1.1 (2) was submitted for review on December 22, 2026.
 
 - [x] Name, subtitle, category, texts, addresses, copyright and review notes
 - [x] The five screenshots, in order
 - [x] Build 1.1 (2) chosen for version 1.1. The store icon comes from the build
+- [x] Contact details, app privacy, age rating, content rights, price and countries
 
 Still open:
 
-- [ ] Contact details for App Review: name, phone number and email
-- [ ] App privacy: the app collects nothing, so "Data Not Collected"
-- [ ] Age rating questions
-- [ ] Content rights
-- [ ] Price: free, and the countries. Mainland China asks for extra papers, so it can stay out at first
-- [ ] EU trader status, which only the account holder can declare
+- [ ] EU trader status. Without it, Apple keeps the app out of the store in the EU. The account holder or an admin declares it, under [Business](https://appstoreconnect.apple.com/business) in App Store Connect
 - [ ] Send a test mail to contact@openprai.com, the address on the support page
