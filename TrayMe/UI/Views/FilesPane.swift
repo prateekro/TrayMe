@@ -16,7 +16,11 @@ struct FilesPane: View {
         VStack(spacing: 0) {
             PaneHeader(prompt: "Search files", search: $files.searchText, field: .filesSearch, focus: focus) {
                 if files.isWorking { ProgressView().controlSize(.small) }
-                if !files.files.isEmpty { count(files.files.count) }
+                if !files.files.isEmpty {
+                    count(files.files.count)
+                    IconButton("Share", symbol: "square.and.arrow.up") { model.shareFiles(model.selectedFiles) }
+                        .disabled(model.fileSelection.ids.isEmpty)
+                }
                 options
                 if showsSettings { SettingsButton(model: model) }
             }
@@ -26,35 +30,30 @@ struct FilesPane: View {
             if !visible.isEmpty {
                 grid(visible)
             } else if files.files.isEmpty {
-                EmptyHint(symbol: "tray.and.arrow.down", title: "Drop files here",
+                EmptyHint(symbol: "tray.and.arrow.down", title: "Drop files or pictures here",
                           detail: "They stay handy until you remove them.")
             } else {
                 EmptyHint(symbol: "magnifyingglass", title: "No matches")
             }
         }
         .contentShape(.rect)
-        .onTapGesture { model.activate(.files) }
-        .overlay {
-            if model.isDropTarget {
-                RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(.tint, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                    .background(.tint.opacity(0.06), in: .rect(cornerRadius: 10))
-                    .padding(6)
-                    .allowsHitTesting(false)
-            }
+        .onTapGesture {
+            model.activate(.files)
+            model.selectedFile = nil
         }
         .onChange(of: files.searchText) { model.selectedFile = files.visibleFiles.first?.id }
     }
 
     private func count(_ number: Int) -> some View {
         let limit = model.settings.filesLimit
-        return Text("\(number)/\(limit)")
+        let selected = model.fileSelection.ids.count
+        return Text(selected > 1 ? "\(selected) selected" : "\(number)/\(limit)")
             .font(.system(size: 11))
             .monospacedDigit()
             .foregroundStyle(number < limit ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.orange))
             .fixedSize()
             .help("The shelf holds \(number) of \(limit) files. Change the limit in Settings.")
-            .accessibilityLabel("\(number) of \(limit) files")
+            .accessibilityLabel(selected > 1 ? "\(selected) of \(number) files selected" : "\(number) of \(limit) files")
     }
 
     private func grid(_ files: [FileItem]) -> some View {
@@ -63,7 +62,7 @@ struct FilesPane: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.cardWidth), spacing: Self.spacing)],
                           spacing: Self.spacing) {
                     ForEach(files) { file in
-                        FileCard(model: model, file: file, isSelected: file.id == model.selectedFile)
+                        FileCard(model: model, file: file, isSelected: model.fileSelection.ids.contains(file.id))
                     }
                 }
                 .padding([.horizontal, .bottom], Self.padding)
@@ -143,34 +142,25 @@ private struct FileCard: View {
         .modifier(SelectionBackground(isSelected: isSelected, isHovered: isHovered, isActive: model.pane == .files))
         .overlay(alignment: .topTrailing) {
             if isHovered {
-                IconButton("Remove", symbol: "xmark") { model.removeFile(file.id) }
+                IconButton("Remove", symbol: "xmark") { model.removeFiles([file]) }
             }
         }
         .contentShape(.rect)
         .onHover { isHovered = $0 }
         .onTapGesture {
-            model.activate(.files)
-            model.selectedFile = file.id
-            if NSEvent.isDoubleClick {
-                model.open(file)
-            } else if model.quickLook.isVisible {
-                model.quickLook.show(file.url)
-            }
+            let keys = NSApp.currentEvent?.modifierFlags ?? []
+            model.clickFile(file.id, command: keys.contains(.command), shift: keys.contains(.shift))
+            if NSEvent.isDoubleClick, keys.isDisjoint(with: [.command, .shift]) { model.open([file]) }
         }
-        .onDrag {
-            model.selectedFile = file.id
-            return NSItemProvider(object: file.url as NSURL)
-        } preview: {
-            FileThumbnail(file: file, version: model.now)
-                .frame(width: 72, height: 56)
-        }
+        .onDragOut { model.dragFile(file) }
         .contextMenu { FileMenu(model: model, file: file) }
         .help(details)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(details)
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { model.open(file) }
-        .accessibilityAction(named: "Remove") { model.removeFile(file.id) }
+        .accessibilityAction { model.open([file]) }
+        .accessibilityAction(named: "Share") { model.shareFiles([file]) }
+        .accessibilityAction(named: "Remove") { model.removeFiles([file]) }
     }
 
     private func details(isCopy: Bool) -> String {
@@ -188,21 +178,39 @@ private struct FileMenu: View {
     private static let imageTypes: Set<String> = ["png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "heic", "webp"]
 
     var body: some View {
+        let targets = model.targets(of: file)
+        if targets.count > 1 {
+            let present = targets.filter { !$0.isMissing }
+            let name = "\(present.count) Files"
+            Button("Open \(name)") { model.open(present) }
+            Button("Show \(name) in Finder") { model.reveal(present) }
+            Button("Copy \(name)") { model.copy(present) }
+            Button("Share \(name)…") { model.shareFiles(present) }
+            Divider()
+            Button("Remove \(targets.count) Files", role: .destructive) { model.removeFiles(targets) }
+        } else {
+            single
+        }
+    }
+
+    @ViewBuilder
+    private var single: some View {
         if !file.isMissing {
-            Button("Open") { model.open(file) }
+            Button("Open") { model.open([file]) }
             Button("Quick Look") {
                 model.selectedFile = file.id
                 model.toggleQuickLook()
             }
-            Button("Show in Finder") { model.reveal(file) }
-            Button("Copy") { model.copy(file) }
+            Button("Show in Finder") { model.reveal([file]) }
+            Button("Copy") { model.copy([file]) }
+            Button("Share…") { model.shareFiles([file]) }
             if Self.imageTypes.contains(file.fileType.lowercased()) {
                 Button("Copy Image") { model.copyImage(in: file) }
             }
             Divider()
         }
         Button(model.files.isCopy(file) ? "Remove Copy" : "Remove Link", role: .destructive) {
-            model.removeFile(file.id)
+            model.removeFiles([file])
         }
     }
 }

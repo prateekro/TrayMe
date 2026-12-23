@@ -98,7 +98,7 @@ extension NSApplication {
     /// Gives the keyboard back to the app that was used before, once TrayMe has no window left.
     /// Without this, typing would go nowhere until another app is clicked.
     func stepBack() {
-        if isActive, !windows.contains(where: { $0.isVisible && $0.canBecomeMain }) { hide(nil) }
+        if isActive, !Sharing.isActive, !windows.contains(where: { $0.isVisible && $0.canBecomeMain }) { hide(nil) }
     }
 }
 

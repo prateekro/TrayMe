@@ -71,6 +71,14 @@ final class NotesManager {
         return note.id
     }
 
+    /// Makes a note from text that was dropped or sent here.
+    @discardableResult
+    func add(_ text: String, title: String = "") -> Note.ID {
+        let id = create()
+        edit(id, title: title, content: text)
+        return id
+    }
+
     /// Does nothing when the text is the same, so opening a note never changes its date.
     func edit(_ id: Note.ID, title: String? = nil, content: String? = nil) {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return }

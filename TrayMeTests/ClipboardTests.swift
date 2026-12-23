@@ -72,6 +72,46 @@ struct ClipboardTests {
         #expect(clipboard.items.map(\.content) == ["One"])
     }
 
+    // MARK: Dragging and sharing
+
+    @Test func aDraggedTextKeepsItsFormatting() async {
+        let clipboard = manager()
+        let id = clipboard.addText("Hello", rtf: Data("rtf".utf8))!
+        #expect(await eventually { FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("data/\(id.uuidString).rtf").path) })
+        let item = clipboard.dragObjects(clipboard.item(id)!).first as? NSPasteboardItem
+        #expect(item?.string(forType: .string) == "Hello")
+        #expect(item?.data(forType: .rtf) == Data("rtf".utf8))
+        #expect(item?.string(forType: .URL) == nil)
+    }
+
+    @Test func aDraggedLinkIsAlsoAnAddress() {
+        let clipboard = manager()
+        let id = clipboard.addText("https://example.com/a")!
+        let item = clipboard.dragObjects(clipboard.item(id)!).first as? NSPasteboardItem
+        #expect(item?.string(forType: .URL) == "https://example.com/a")
+        #expect(clipboard.shareItems(clipboard.item(id)!).first as? URL == URL(string: "https://example.com/a"))
+    }
+
+    @Test func aDraggedPictureIsAFileWithAReadableName() async {
+        let clipboard = manager()
+        let png = TestImage.png(TestImage.solid(6, 6))
+        await clipboard.addImage(png).value
+        let url = clipboard.dragObjects(clipboard.items[0]).first as? NSURL as URL?
+        #expect(url?.lastPathComponent.hasPrefix("Image 20") == true)
+        #expect(url?.pathExtension == "png")
+        #expect(url.flatMap { try? Data(contentsOf: $0) } == png)
+        #expect(clipboard.shareItems(clipboard.items[0]).first as? URL == url)
+    }
+
+    @Test func protectedClipsAreNotShared() {
+        let clipboard = manager()
+        let id = clipboard.addText("4111 1111 1111 1111")!
+        #expect(clipboard.item(id)?.isSecret == true)
+        #expect(clipboard.shareItems(clipboard.item(id)!).isEmpty)
+        let dragged = clipboard.dragObjects(clipboard.item(id)!).first as? NSPasteboardItem
+        #expect(dragged?.types.contains(.init(ClipboardManager.Marker.concealed)) == true)
+    }
+
     // MARK: Recording
 
     @Test func recordsTextOnce() {

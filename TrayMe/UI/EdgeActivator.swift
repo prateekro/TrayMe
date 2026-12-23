@@ -1,17 +1,17 @@
 import AppKit
 
-/// Opens the panel when you scroll up at the top edge of any screen, or drag a file there.
+/// Opens the panel when you scroll up at the top edge of any screen, or drag something there.
 /// It only listens to scrolling and dragging, so moving the pointer costs nothing.
 final class EdgeActivator {
     private let onScroll: () -> Void
-    private let onFileDrag: () -> Void
+    private let onDrag: (DropContent) -> Void
     private var monitors: [Any] = []
     private var scroll = ScrollGesture()
     private var lastDrag = NSPasteboard(name: .drag).changeCount
 
-    init(onScroll: @escaping () -> Void, onFileDrag: @escaping () -> Void) {
+    init(onScroll: @escaping () -> Void, onDrag: @escaping (DropContent) -> Void) {
         self.onScroll = onScroll
-        self.onFileDrag = onFileDrag
+        self.onDrag = onDrag
     }
 
     var isEnabled = false {
@@ -50,7 +50,7 @@ final class EdgeActivator {
         let drag = NSPasteboard(name: .drag)
         guard drag.changeCount != lastDrag else { return }
         lastDrag = drag.changeCount
-        if drag.types?.contains(.fileURL) == true { onFileDrag() }
+        if let content = DropContent.atTopEdge(drag) { onDrag(content) }
     }
 
     nonisolated static func isAtTopEdge(_ point: NSPoint, screens: [NSRect]) -> Bool {

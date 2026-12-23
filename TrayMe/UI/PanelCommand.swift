@@ -48,6 +48,9 @@ nonisolated enum PanelCommand: Equatable, Sendable {
     case back, close, settings, newNote, search
     case show(Pane)
     case move(Direction)
+    /// Selects one more file in that direction.
+    case extend(Direction)
+    case selectAll
     case open(plainText: Bool)
     case copy, paste, delete, favorite, edit, quickLook, pin
 
@@ -81,7 +84,17 @@ nonisolated enum PanelCommand: Equatable, Sendable {
             case "d": return pane == .clipboard ? .favorite : nil
             case "e": return pane == .clipboard ? .edit : nil
             case "v": return pane == .files && field == nil ? .paste : nil
+            case "a": return pane == .files && field == nil ? .selectAll : nil
             default: return nil
+            }
+        }
+        if key.shift, pane == .files, field == nil {
+            switch key.code {
+            case KeyCode.up: return .extend(.up)
+            case KeyCode.down: return .extend(.down)
+            case KeyCode.left: return .extend(.left)
+            case KeyCode.right: return .extend(.right)
+            default: break
             }
         }
         switch key.code {

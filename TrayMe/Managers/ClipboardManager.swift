@@ -316,26 +316,67 @@ final class ClipboardManager {
     @discardableResult
     func copy(_ id: ClipboardItem.ID, plainText: Bool = false) -> Bool {
         guard let item = item(id) else { return false }
-        var objects: [NSPasteboardWriting] = []
         switch item.type {
         case .file:
-            objects = item.fileURLs.map { $0 as NSURL }
+            write(item.fileURLs.map { $0 as NSURL })
         case .image:
             guard let png = try? Data(contentsOf: folder.image(id)) else { return false }
-            objects = [imageObject(png)]
+            write([imageObject(png)])
         case .text, .url, .code:
-            let entry = NSPasteboardItem()
-            entry.setString(item.content, forType: .string)
-            if item.hasFormatting, !plainText {
-                if let rtf = try? Data(contentsOf: folder.rtf(id)) { entry.setData(rtf, forType: .rtf) }
-                if let html = try? Data(contentsOf: folder.html(id)) { entry.setData(html, forType: .html) }
-            }
-            if item.isSecret { entry.setString("", forType: .init(Marker.concealed)) }
-            objects = [entry]
+            write([textObject(item, plainText: plainText)])
         }
-        write(objects)
         return true
     }
+
+    private func textObject(_ item: ClipboardItem, plainText: Bool = false) -> NSPasteboardItem {
+        let entry = NSPasteboardItem()
+        entry.setString(item.content, forType: .string)
+        if item.hasFormatting, !plainText {
+            if let rtf = try? Data(contentsOf: folder.rtf(item.id)) { entry.setData(rtf, forType: .rtf) }
+            if let html = try? Data(contentsOf: folder.html(item.id)) { entry.setData(html, forType: .html) }
+        }
+        if item.isSecret { entry.setString("", forType: .init(Marker.concealed)) }
+        return entry
+    }
+
+    // MARK: Dragging and sharing
+
+    /// What a dragged clip puts into another app. Empty when the clip's image is gone.
+    func dragObjects(_ item: ClipboardItem) -> [NSPasteboardWriting] {
+        switch item.type {
+        case .file: return item.fileURLs.map { $0 as NSURL }
+        case .image: return namedImage(item).map { [$0 as NSURL] } ?? []
+        case .text, .code: return [textObject(item)]
+        case .url:
+            let entry = textObject(item)
+            // Browsers open it, and Finder makes a link file from it.
+            if let link = item.link { entry.setString(link.absoluteString, forType: .URL) }
+            return [entry]
+        }
+    }
+
+    /// What the share menu gets. Protected clips are never shared.
+    func shareItems(_ item: ClipboardItem) -> [Any] {
+        guard !item.isSecret else { return [] }
+        switch item.type {
+        case .file: return item.fileURLs
+        case .image: return namedImage(item).map { [$0] } ?? []
+        case .url: return [item.link ?? item.content]
+        case .text, .code: return [item.content]
+        }
+    }
+
+    /// Dropped in a folder or a mail, a picture needs a better name than the clip's id.
+    private func namedImage(_ item: ClipboardItem) -> URL? {
+        Transit.copy(of: folder.image(item.id), named: "Image \(Self.nameDate.string(from: item.timestamp)).png", id: item.id)
+    }
+
+    private static let nameDate: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        return formatter
+    }()
 
     func copyText(_ text: String) {
         let entry = NSPasteboardItem()

@@ -121,6 +121,8 @@ private struct NoteActions: View {
             model.notify("Copied")
         }
         .disabled(note.isEmpty)
+        Button("Share…") { model.shareNote(note) }
+            .disabled(note.isEmpty)
         Button("Export…") { NoteExport.run(note, model: model) }
             .disabled(note.isEmpty)
         Divider()
@@ -153,6 +155,10 @@ private struct NoteEditor: View {
             }
             Spacer()
             IconButton("New Note", symbol: "square.and.pencil") { model.createNote() }
+            IconButton("Share", symbol: "square.and.arrow.up") {
+                if let note = model.notes.selected { model.shareNote(note) }
+            }
+            .disabled(model.notes.selected?.isEmpty != false)
             IconButton(model.isShowingMarkdown ? "Edit" : "Preview Markdown",
                        symbol: model.isShowingMarkdown ? "eye.fill" : "eye", isOn: model.isShowingMarkdown) {
                 model.isShowingMarkdown.toggle()

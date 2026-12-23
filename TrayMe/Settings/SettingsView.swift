@@ -1,5 +1,4 @@
 import AppKit
-import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -13,7 +12,7 @@ struct SettingsView: View {
                 LaunchAtLoginToggle()
                 Toggle(isOn: $settings.opensAtTopEdge) {
                     Text("Open from the top edge")
-                    Text("Scroll up at the top of the screen, or drag a file there.")
+                    Text("Scroll up at the top of the screen, or drag something there.")
                 }
                 Toggle("Open with a keyboard shortcut", isOn: $settings.hotkeyEnabled)
                 if settings.hotkeyEnabled {
@@ -136,7 +135,7 @@ private struct PercentSlider: View {
 }
 
 private struct LaunchAtLoginToggle: View {
-    @State private var isOn = SMAppService.mainApp.status == .enabled
+    @State private var isOn = LoginItem.isOn
     @State private var error: String?
 
     var body: some View {
@@ -145,23 +144,13 @@ private struct LaunchAtLoginToggle: View {
             if let error { Text(error) }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            isOn = SMAppService.mainApp.status == .enabled
+            isOn = LoginItem.isOn
         }
     }
 
     private func change(_ wanted: Bool) {
-        do {
-            if wanted {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-            error = SMAppService.mainApp.status == .requiresApproval
-                ? "Allow TrayMe in System Settings, under Login Items." : nil
-        } catch {
-            self.error = error.localizedDescription
-        }
-        isOn = SMAppService.mainApp.status == .enabled
+        error = LoginItem.set(wanted)
+        isOn = LoginItem.isOn
     }
 }
 

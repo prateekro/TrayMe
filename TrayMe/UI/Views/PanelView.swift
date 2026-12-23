@@ -13,17 +13,9 @@ struct PanelView: View {
 
     var body: some View {
         let panes = model.settings.panes
-        GeometryReader { proxy in
-            if Double(proxy.size.width) >= Self.minimumColumn * Double(panes.count) {
-                ColumnsView(panes: panes, settings: model.settings, minimum: Self.minimumColumn * 0.8) { pane in
-                    view(for: pane, showsSettings: pane == panes.last)
-                }
-            } else {
-                VStack(spacing: 0) {
-                    if panes.count > 1 { PaneTabs(model: model, panes: panes) }
-                    view(for: panes.contains(model.pane) ? model.pane : .clipboard, showsSettings: panes.count == 1)
-                }
-            }
+        VStack(spacing: 0) {
+            if model.asksAboutLogin { LoginQuestion(model: model) }
+            columns(panes)
         }
         .background {
             // The tint keeps text readable whatever is behind the panel.
@@ -42,13 +34,64 @@ struct PanelView: View {
         }
     }
 
+    private func columns(_ panes: [Pane]) -> some View {
+        GeometryReader { proxy in
+            if Double(proxy.size.width) >= Self.minimumColumn * Double(panes.count) {
+                ColumnsView(panes: panes, settings: model.settings, minimum: Self.minimumColumn * 0.8) { pane in
+                    view(for: pane, showsSettings: pane == panes.last)
+                }
+            } else {
+                VStack(spacing: 0) {
+                    if panes.count > 1 { PaneTabs(model: model, panes: panes) }
+                    view(for: panes.contains(model.pane) ? model.pane : .clipboard, showsSettings: panes.count == 1)
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private func view(for pane: Pane, showsSettings: Bool) -> some View {
-        switch pane {
-        case .clipboard: ClipboardPane(model: model, focus: $focus, showsSettings: showsSettings)
-        case .files: FilesPane(model: model, focus: $focus, showsSettings: showsSettings)
-        case .notes: NotesPane(model: model, focus: $focus, showsSettings: showsSettings)
+        Group {
+            switch pane {
+            case .clipboard: ClipboardPane(model: model, focus: $focus, showsSettings: showsSettings)
+            case .files: FilesPane(model: model, focus: $focus, showsSettings: showsSettings)
+            case .notes: NotesPane(model: model, focus: $focus, showsSettings: showsSettings)
+            }
         }
+        .overlay {
+            // Shows where a drop will go.
+            if model.dropTarget == pane {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(.tint, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                    .background(.tint.opacity(0.06), in: .rect(cornerRadius: 10))
+                    .padding(6)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+/// Asked once. A clipboard history has gaps whenever the app isn't running.
+private struct LoginQuestion: View {
+    let model: PanelModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "power")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text("**Open TrayMe when you log in?** It can only keep what you copy while it is open.")
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Not Now") { model.answerLogin(false) }
+            Button("Open at Login") { model.answerLogin(true) }
+                .buttonStyle(.borderedProminent)
+        }
+        .controlSize(.small)
+        .font(.system(size: 12))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.primary.opacity(0.05))
     }
 }
 

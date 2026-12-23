@@ -11,7 +11,7 @@ The panel shows itself the first time you start TrayMe. After that:
 - Press **⌃⇧⌘U**. You can change the shortcut in Settings.
 - Click the tray icon in the menu bar. Right-click it for Pause, Settings and Quit.
 - Scroll up with the pointer at the top edge of any screen.
-- Drag a file to the top edge.
+- Drag something to the top edge: files, pictures or selected text.
 
 Click anywhere else, or press Esc, to close it.
 
@@ -24,16 +24,25 @@ Click anywhere else, or press Esc, to close it.
 - Keeps favorites until you remove them, one click away above the list.
 - Copies text in another form: upper or lower case, sorted lines, formatted JSON, decoded URLs and more. Right-click a clip and choose **Copy As**.
 - Edits images: draw, label, redact, crop, rotate, resize, sharpen and adjust colors.
+- Drag a clip straight into another app. The panel makes room, and closes after the drop.
 - Exports the history as CSV, JSON or text, from Settings.
 
 **Files**
 - Holds links to files, or its own copies if you turn that on. Copies have a small badge.
 - Made for hundreds of files: it holds up to 500, or 1,000 if you change that in Settings.
-- Previews with Quick Look. Drag files in and out.
+- Takes more than files: photos, pictures from web pages and mail attachments are kept as copies.
+- Select several files with ⌘-click or ⇧-click, then drag, copy, share or remove them together.
+- Previews with Quick Look.
 
 **Notes**
 - Saves as you type. Pin, sort, search, duplicate and export as Markdown.
 - Shows a Markdown preview.
+- Text that you drop on the panel becomes a new note, or goes into the open note if you drop it there.
+
+**Everywhere**
+- Share clips, files and notes with AirDrop, Messages, Mail and more.
+- In other apps, right-click selected text or files and choose **Services > Add to TrayMe**.
+- Can open when you log in. TrayMe asks once, and you can change it in Settings.
 
 ## Keyboard
 
@@ -49,6 +58,7 @@ Click anywhere else, or press Esc, to close it.
 | ⌘⌫ | Delete the clip, or remove the file |
 | Space | Quick Look the selected file |
 | ⌘V | Add copied files to the shelf |
+| ⌘A, ⇧ and an arrow key | Select all files, or one more |
 | ⌘N | New note |
 | ⌘P | Pin or unpin the note |
 | ⌘, | Settings |

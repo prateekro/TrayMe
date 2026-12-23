@@ -15,6 +15,8 @@ final class MainPanel: NSPanel {
     private var isDragging = false
     private var wasOpenedByDrag = false
     private(set) var isShown = false
+    private let dragOut = DragOut()
+    private let sharing = Sharing()
 
     init(model: PanelModel) {
         self.model = model
@@ -39,6 +41,18 @@ final class MainPanel: NSPanel {
         content.sizingOptions = []
         contentView = DropArea(model: model, content: content)
         model.closePanel = { [weak self] in self?.hide() }
+        model.openPanel = { [weak self] in self?.show(pane: $0) }
+        model.startDrag = { [weak self] objects, image in
+            guard let self else { return }
+            dragOut.start(objects, image: image, in: self)
+        }
+        dragOut.onLeave = { [weak self] in self?.stepAside(true) }
+        dragOut.onEnd = { [weak self] in self?.dragEnded(wasTaken: $0) }
+        model.share = { [weak self] content in
+            guard let self, let view = contentView else { return }
+            sharing.show(content, in: view)
+        }
+        sharing.onChoice = { [weak self] in if $0 { self?.hide() } }
         model.quickLook.onKey = { [weak model] in model?.handle($0) ?? false }
         model.quickLook.onClose = { [weak self] in
             if self?.isShown == true { self?.makeKey() }
@@ -80,6 +94,8 @@ final class MainPanel: NSPanel {
         model.panelWillShow(pane: pane)
 
         let slides = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        ignoresMouseEvents = false
+        Sharing.reset()
         if !isVisible {
             alphaValue = 0
             setFrame(slides ? target.offsetBy(dx: 0, dy: 14) : target, display: true)
@@ -116,6 +132,22 @@ final class MainPanel: NSPanel {
                 self.orderOut(nil)
             }
         })
+    }
+
+    /// While something is dragged out, the panel makes room, so it never covers the place to drop it.
+    private func stepAside(_ isAside: Bool) {
+        guard isShown else { return }
+        ignoresMouseEvents = isAside
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.12
+            animator().alphaValue = isAside ? 0 : 1
+        }
+    }
+
+    /// A finished drag closes the panel, like pasting does. One that nothing took brings the panel back.
+    private func dragEnded(wasTaken: Bool) {
+        guard isShown, ignoresMouseEvents else { return }
+        if wasTaken { hide() } else { stepAside(false) }
     }
 
     /// Under the menu bar of the screen that has the pointer.
@@ -177,7 +209,8 @@ final class MainPanel: NSPanel {
         stopWatching()
         func watch(_ events: NSEvent.EventTypeMask, _ action: @escaping (MainPanel, NSEvent) -> Void) {
             let monitor = NSEvent.addGlobalMonitorForEvents(matching: events) { [weak self] event in
-                guard let self else { return }
+                // The share menu belongs to the panel, although macOS draws it.
+                guard let self, !Sharing.isActive else { return }
                 action(self, event)
             }
             if let monitor { monitors.append(monitor) }
@@ -209,10 +242,18 @@ final class MainPanel: NSPanel {
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             let isOther = app?.processIdentifier != ProcessInfo.processInfo.processIdentifier
             MainActor.assumeIsolated {
-                // With the button down, this may be the start of a drag from that app.
-                if isOther, NSEvent.pressedMouseButtons == 0 { self?.hide() }
+                guard let self, isOther, !Sharing.isActive else { return }
+                // With the button down, this may be the start of a drag from that app. Dropped here, the drag
+                // brings its app forward, and the panel should stay to show what arrived.
+                if NSEvent.pressedMouseButtons == 0, !self.wasJustDroppedOn { self.hide() }
             }
         }
+    }
+
+    /// True for a moment after the mouse button came up over the panel.
+    private var wasJustDroppedOn: Bool {
+        frame.contains(NSEvent.mouseLocation)
+            && CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseUp) < 1
     }
 
     private func stopWatching() {
@@ -225,33 +266,58 @@ final class MainPanel: NSPanel {
     }
 }
 
-/// Takes files dropped anywhere on the panel. SwiftUI's drop support isn't used here,
+/// Takes what is dropped anywhere on the panel. SwiftUI's drop support isn't used here,
 /// because it loads every file before it goes on, and a big drop would freeze the panel.
 private final class DropArea: NSView {
     private let model: PanelModel
+    /// Lies on top of the panel for files and pictures. It lets clicks through.
+    private let isCover: Bool
 
     init(model: PanelModel, content: NSView) {
         self.model = model
+        isCover = false
         super.init(frame: content.frame)
-        content.autoresizingMask = [.width, .height]
-        addSubview(content)
-        registerForDraggedTypes([.fileURL])
+        // A note would take a dropped file as well, and write down its path. So the cover gets files first.
+        // Text isn't covered: dropped on an open note, it goes where the pointer is.
+        let cover = DropArea(coverFor: model)
+        for view in [content, cover] {
+            view.frame = bounds
+            view.autoresizingMask = [.width, .height]
+            addSubview(view)
+        }
+        registerForDraggedTypes(DropContent.types)
+    }
+
+    private init(coverFor model: PanelModel) {
+        self.model = model
+        isCover = true
+        super.init(frame: .zero)
+        registerForDraggedTypes(DropContent.fileTypes)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("Not used") }
 
+    override func hitTest(_ point: NSPoint) -> NSView? { isCover ? nil : super.hitTest(point) }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        // A source inside the app means that a file is on its way out of the shelf.
-        model.isDropTarget = model.settings.filesEnabled && sender.draggingSource == nil
-        return model.isDropTarget ? .copy : []
+        let target = target(of: sender)
+        model.dropTarget = target
+        // When only one pane fits, this shows where the files are going.
+        if target == .files { model.pane = .files }
+        return target == nil ? [] : .copy
     }
 
-    override func draggingExited(_ sender: NSDraggingInfo?) { model.isDropTarget = false }
-    override func draggingEnded(_ sender: NSDraggingInfo) { model.isDropTarget = false }
+    private func target(of sender: NSDraggingInfo) -> Pane? {
+        // A source inside the app means that something is on its way out.
+        guard sender.draggingSource == nil else { return nil }
+        return DropContent.of(sender.draggingPasteboard).flatMap(model.destination)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) { model.dropTarget = nil }
+    override func draggingEnded(_ sender: NSDraggingInfo) { model.dropTarget = nil }
 
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        model.addFiles(from: sender.draggingPasteboard)
-        return true
+        model.receive(sender.draggingPasteboard)
     }
 }

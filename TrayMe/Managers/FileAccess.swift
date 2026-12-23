@@ -28,8 +28,8 @@ nonisolated enum FileAccess {
     }
 
     @concurrent
-    static func shelf(of items: [FileItem], storage: URL?) async -> Shelf {
-        let copies = storage.map { storage in items.filter { $0.isStored(in: storage) } } ?? []
+    static func shelf(of items: [FileItem], storage: URL) async -> Shelf {
+        let copies = items.filter { $0.isStored(in: storage) }
         return Shelf(paths: Set(items.map { $0.url.standardizedFileURL.path }),
                      copies: Dictionary(grouping: copies, by: \.size))
     }
@@ -60,11 +60,21 @@ nonisolated enum FileAccess {
         Set(items.filter { isMissing($0.url) }.map(\.id))
     }
 
-    /// Adds files as references, or as copies in `storage` when that is given.
+    /// True for a file that another app may delete at any moment, such as a photo inside the photo library
+    /// or a screenshot that isn't saved yet. A link to it would soon be broken, so it is always copied.
+    static func isBorrowed(_ url: URL) -> Bool {
+        let path = url.path
+        if path.contains("/" + Transit.folderName + "/") || path.contains("/TemporaryItems/") { return true }
+        guard !path.hasPrefix(NSHomeDirectory() + "/") else { return false }
+        return ["/Library/Mail/", "/Library/Containers/", "/Library/Group Containers/", ".photoslibrary/"]
+            .contains { path.contains($0) }
+    }
+
+    /// Adds files as references, or as copies in `storage`.
     /// Returns after about `time`, so the first files of a big batch show up while the rest are added.
     @concurrent
     static func add(
-        _ urls: ArraySlice<URL>, to shelf: Shelf, storage: URL?, bookmarks: URL, for time: Duration
+        _ urls: ArraySlice<URL>, to shelf: Shelf, storage: URL, copies: Bool, bookmarks: URL, for time: Duration
     ) async -> (added: Added, shelf: Shelf) {
         var result = Added()
         var shelf = shelf
@@ -78,7 +88,7 @@ nonisolated enum FileAccess {
                 result.duplicates += 1
                 continue
             }
-            if let storage {
+            if copies || isBorrowed(url) {
                 if shelf.copies[size(url)]?.contains(where: { isSameFile($0, url) }) == true {
                     result.duplicates += 1
                     continue

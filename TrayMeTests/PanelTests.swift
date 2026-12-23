@@ -56,6 +56,15 @@ struct PanelCommandTests {
         }
     }
 
+    @Test func groupsAreOnlySelectedOnTheShelf() {
+        #expect(command(0, "a", command: true, pane: .files) == .selectAll)
+        #expect(command(0, "a", command: true, pane: .files, field: .filesSearch) == nil)
+        #expect(command(0, "a", command: true, pane: .clipboard, field: .clipboardSearch) == nil)
+        #expect(command(KeyCode.right, shift: true, pane: .files) == .extend(.right))
+        #expect(command(KeyCode.right, shift: true, pane: .files, field: .filesSearch) == nil)
+        #expect(command(KeyCode.down, shift: true, field: .clipboardSearch) == nil)
+    }
+
     @Test func pinningIsOnlyForNotes() {
         #expect(command(0, "p", command: true, pane: .notes, field: .noteBody) == .pin)
         #expect(command(0, "p", command: true, pane: .clipboard, field: .clipboardSearch) == nil)
@@ -77,7 +86,9 @@ struct PanelModelTests {
             storage: folder.folder("stored"), bookmarks: folder.folder("bookmarks")
         )
         let notes = NotesManager(store: JSONStore(url: folder.url.appendingPathComponent("notes.json")))
-        return PanelModel(settings: settings, clipboard: clipboard, files: files, notes: notes)
+        let model = PanelModel(settings: settings, clipboard: clipboard, files: files, notes: notes)
+        model.opensAtLogin = { false }
+        return model
     }
 
     @Test func escapeGoesBackOneStepAtATime() {
@@ -146,6 +157,191 @@ struct PanelModelTests {
         #expect(await eventually { model.files.file(model.selectedFile)?.name == "Plan.txt" })
     }
 
+    // MARK: Taking things in
+
+    func pasteboard(_ values: [NSPasteboard.PasteboardType: Any]) -> NSPasteboard {
+        let pasteboard = NSPasteboard(name: .init("TrayMeTests-" + UUID().uuidString))
+        pasteboard.clearContents()
+        let item = NSPasteboardItem()
+        for (type, value) in values {
+            if let text = value as? String { item.setString(text, forType: type) }
+            if let data = value as? Data { item.setData(data, forType: type) }
+        }
+        pasteboard.writeObjects([item])
+        return pasteboard
+    }
+
+    @Test func droppedTextBecomesANoteAndNotAClip() {
+        let model = model()
+        #expect(model.receive(pasteboard([.string: "  Buy wood\nPaint  "])))
+        #expect(model.notes.selected?.content == "Buy wood\nPaint")
+        #expect(model.pane == .notes)
+        #expect(model.clipboard.items.isEmpty)
+        #expect(model.receive(pasteboard([.string: "Second"])))
+        #expect(model.notes.notes.map(\.content) == ["Second", "Buy wood\nPaint"])
+    }
+
+    @Test func aDroppedLinkKeepsItsTitle() {
+        let model = model()
+        let link = "https://example.com/page"
+        #expect(model.receive(pasteboard([.string: link, .URL: link, .init("public.url-name"): "A page"])))
+        #expect(model.notes.selected?.title == "A page")
+        #expect(model.notes.selected?.content == link)
+    }
+
+    @Test func droppedTextIsAClipWhenNotesAreOff() {
+        settings.notesEnabled = false
+        let model = model()
+        #expect(model.receive(pasteboard([.string: "Hello"])))
+        #expect(model.clipboard.items.map(\.content) == ["Hello"])
+    }
+
+    @Test func aDroppedPictureIsKeptOnTheShelf() async {
+        let model = model()
+        let png = TestImage.png(TestImage.solid(8, 8, (10, 20, 30)))
+        #expect(model.receive(pasteboard([.png: png, .string: "https://example.com/a.png"])))
+        #expect(await eventually { model.files.files.count == 1 })
+        #expect(model.files.files.first?.name == "Image.png")
+        #expect(model.files.files.first.map(model.files.isCopy) == true)
+        #expect(model.files.files.first.flatMap { try? Data(contentsOf: $0.url) } == png)
+    }
+
+    @Test func cellsOfASpreadsheetAreText() {
+        let png = TestImage.png(TestImage.solid(8, 8))
+        #expect(DropContent.of(pasteboard([.png: png, .string: "1\t2"])) == .text)
+        #expect(DropContent.of(pasteboard([.png: png])) == .image)
+        #expect(DropContent.of(pasteboard([.init("com.example.tab"): "x"])) == nil)
+    }
+
+    @Test func movingBrowserTabsDoesNotOpenThePanel() {
+        let link = "https://example.com"
+        #expect(DropContent.atTopEdge(pasteboard([.URL: link, .string: link])) == nil)
+        #expect(DropContent.atTopEdge(pasteboard([.string: "Some words"])) == .text)
+        #expect(DropContent.atTopEdge(pasteboard([.fileURL: "file:///tmp/a.txt"])) == .files)
+    }
+
+    @Test func nothingIsTakenWithoutAPlaceForIt() {
+        settings.filesEnabled = false
+        let model = model()
+        #expect(model.destination(for: .files) == nil)
+        #expect(model.destination(for: .promises) == nil)
+        #expect(model.destination(for: .image) == .clipboard)
+        #expect(!model.receive(pasteboard([.fileURL: "file:///tmp/a.txt"])))
+    }
+
+    @Test func filesSentWhileClosedOpenThePanelOnlyWhenSomethingIsWrong() async {
+        let model = model()
+        var opened = 0
+        model.openPanel = { _ in opened += 1 }
+        model.addFiles([folder.file("Plan.txt", "x")], sent: true)
+        #expect(await eventually { model.files.files.count == 1 })
+        #expect(opened == 0)
+        model.addFiles([folder.url.appendingPathComponent("gone.txt")], sent: true)
+        #expect(await eventually { opened == 1 })
+        #expect(model.toast?.message == "“gone.txt” couldn't be added.")
+    }
+
+    // MARK: Several files
+
+    func modelWithFiles(_ names: [String]) async -> PanelModel {
+        let model = model()
+        _ = await model.files.add(names.map { folder.file($0, $0) })
+        model.show(.files)
+        return model
+    }
+
+    @Test func severalFilesAreDraggedInTheOrderOfTheShelf() async {
+        let model = await modelWithFiles(["a", "b", "c", "d"])
+        let files = model.files.files
+        var dragged: [String] = []
+        model.startDrag = { objects, _ in dragged = objects.compactMap { ($0 as? NSURL)?.lastPathComponent } }
+        model.clickFile(files[2].id)
+        model.clickFile(files[0].id, command: true)
+        model.dragFile(files[2])
+        #expect(dragged == ["a", "c"])
+        // A file outside the selection goes alone, and is selected.
+        model.dragFile(files[3])
+        #expect(dragged == ["d"])
+        #expect(model.selectedFiles.map(\.name) == ["d"])
+    }
+
+    @Test func aGroupIsRemovedAndComesBackTogether() async {
+        let model = await modelWithFiles(["a", "b", "c", "d"])
+        let files = model.files.files
+        model.clickFile(files[1].id)
+        model.clickFile(files[2].id, shift: true)
+        #expect(model.targets(of: files[1]).map(\.name) == ["b", "c"])
+        #expect(model.targets(of: files[0]).map(\.name) == ["a"])
+        model.perform(.delete)
+        #expect(model.files.files.map(\.name) == ["a", "d"])
+        #expect(model.selectedFiles.map(\.name) == ["d"])
+        #expect(model.toast?.message == "Removed 2 files")
+        model.undoLast()
+        #expect(model.files.files.map(\.name) == ["a", "b", "c", "d"])
+        #expect(model.selectedFiles.map(\.name) == ["b", "c"])
+    }
+
+    @Test func aGroupIsForgottenWhenThePanelOpensAgain() async {
+        let model = await modelWithFiles(["a", "b", "c"])
+        model.perform(.selectAll)
+        #expect(model.selectedFiles.count == 3)
+        model.panelWillShow(pane: .files)
+        #expect(model.selectedFiles.map(\.name) == ["a"])
+    }
+
+    @Test func manyFilesAreNotOpenedByAccident() async {
+        let model = await modelWithFiles((0..<21).map { "\($0)" })
+        model.perform(.selectAll)
+        model.perform(.open(plainText: false))
+        #expect(model.toast?.message == "Select up to 20 files to open them together")
+    }
+
+    @Test func sharedTextGetsAFileNameForAirDrop() async {
+        let model = await modelWithFiles(["a"])
+        var shared: Sharing.Content?
+        model.share = { shared = $0 }
+        model.clipboard.addText("Hello there\nmore")
+        model.shareClip(model.clipboard.items[0])
+        #expect(shared?.items.first as? String == "Hello there\nmore")
+        #expect(shared?.fileName == "Hello there")
+        model.shareNote(Note(title: "Plans", content: "Buy wood"))
+        #expect(shared?.items.first as? String == "# Plans\n\nBuy wood")
+        #expect(shared?.fileName == "Plans")
+        model.shareFiles(model.files.files)
+        #expect(shared?.items.count == 1)
+        #expect(shared?.fileName == nil)
+    }
+
+    // MARK: Opening at login
+
+    @Test func theLoginQuestionIsAskedUntilItIsAnswered() {
+        let model = model()
+        var wanted: [Bool] = []
+        model.setLoginItem = { wanted.append($0); return nil }
+        model.panelWillShow(pane: nil)
+        #expect(model.asksAboutLogin)
+        model.panelWillShow(pane: nil)
+        #expect(model.asksAboutLogin)
+        model.answerLogin(false)
+        #expect(wanted.isEmpty)
+        model.panelWillShow(pane: nil)
+        #expect(!model.asksAboutLogin)
+    }
+
+    @Test func theLoginQuestionIsSkippedWhenItIsOnAlready() {
+        let model = model()
+        model.opensAtLogin = { true }
+        model.panelWillShow(pane: nil)
+        #expect(!model.asksAboutLogin)
+        model.opensAtLogin = { false }
+        var wanted: [Bool] = []
+        model.setLoginItem = { wanted.append($0); return "Allow it first" }
+        model.panelWillShow(pane: nil)
+        model.answerLogin(true)
+        #expect(wanted == [true])
+        #expect(model.toast?.message == "Allow it first")
+    }
+
     @Test func skippingAnAppCanBeUndone() {
         let model = model()
         model.skipApp("com.example.chat", name: "Chat")
@@ -160,6 +356,46 @@ struct PanelModelTests {
         model.show(.notes)
         #expect(model.pane == .clipboard)
         #expect(settings.panes == [.clipboard, .files])
+    }
+}
+
+struct FileSelectionTests {
+    let order = (0..<5).map { _ in UUID() }
+
+    @Test func commandClickAddsAndRemoves() {
+        var selection = FileSelection(order[1])
+        selection.toggle(order[3], in: order)
+        #expect(selection.ids == [order[1], order[3]])
+        #expect(selection.lead == order[3])
+        selection.toggle(order[3], in: order)
+        #expect(selection.ids == [order[1]])
+        #expect(selection.lead == order[1])
+        selection.toggle(order[1], in: order)
+        #expect(selection == FileSelection())
+    }
+
+    @Test func aRangeGrowsAndShrinksFromWhereItStarted() {
+        var selection = FileSelection(order[2])
+        selection.extend(to: order[4], in: order)
+        #expect(selection.ids == Set(order[2...4]))
+        selection.extend(to: order[1], in: order)
+        #expect(selection.ids == Set(order[1...2]))
+        #expect(selection.lead == order[1])
+    }
+
+    @Test func aRangeWithoutAStartIsOneFile() {
+        var selection = FileSelection(UUID())
+        selection.extend(to: order[2], in: order)
+        #expect(selection == FileSelection(order[2]))
+    }
+
+    @Test func everythingCanBeSelected() {
+        var selection = FileSelection()
+        selection.selectAll(in: order)
+        #expect(selection.ids == Set(order))
+        #expect(selection.lead == order[0])
+        selection.selectAll(in: [])
+        #expect(selection.lead == nil)
     }
 }
 

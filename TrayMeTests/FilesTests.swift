@@ -81,14 +81,42 @@ struct FilesTests {
         _ = await files.add([folder.file("Plan.txt", "1"), folder.file("Other.txt", "2")])
         let plan = files.files.first { $0.name == "Plan.txt" }!
         let order = files.files.map(\.id)
-        let undo = files.remove(plan.id)
+        let undo = files.remove([plan.id])
         #expect(files.files.count == 1)
         #expect(FileManager.default.fileExists(atPath: plan.url.path))
         undo?()
         #expect(files.files.map(\.id) == order)
-        files.remove(plan.id)
+        files.remove([plan.id])
         files.flush()
         #expect(!FileManager.default.fileExists(atPath: plan.url.path))
+    }
+
+    @Test func filesThatAnotherAppWroteAreKeptAsCopies() async {
+        let files = manager()
+        let (stream, continuation) = AsyncStream.makeStream(of: FilesManager.Arrival.self)
+        let photo = folder.file("one/Photo.jpg", "1")
+        continuation.yield(.init(url: photo, isComplete: true))
+        continuation.yield(.init(url: folder.url.appendingPathComponent("Lost.jpg"), isComplete: false))
+        continuation.finish()
+        settings.copiesFiles = true
+        let outcome = await files.receive(stream)
+        #expect(outcome == .init(added: 1, failed: ["Lost.jpg"]))
+        #expect(files.files.map(\.name) == ["Photo.jpg"])
+        #expect(files.files.allSatisfy { files.isCopy($0) })
+        #expect(!FileManager.default.fileExists(atPath: photo.path))
+        #expect(!files.isWorking)
+    }
+
+    @Test func filesOfOtherAppsAreNeverOnlyLinked() async {
+        for path in ["/Users/me/Library/Mail/V10/a/Plan.pdf", "/Users/me/Pictures/Photos Library.photoslibrary/originals/1.heic",
+                     "/private/var/folders/x/T/TemporaryItems/shot.png", "/tmp/\(Transit.folderName)/1/Image.png"] {
+            #expect(FileAccess.isBorrowed(URL(fileURLWithPath: path)))
+        }
+        #expect(!FileAccess.isBorrowed(URL(fileURLWithPath: "/Users/me/Documents/Plan.pdf")))
+        #expect(!FileAccess.isBorrowed(URL(fileURLWithPath: "/Users/me/Library/Mobile Documents/com~apple~CloudDocs/Plan.pdf")))
+        let files = manager()
+        _ = await files.add([folder.file("\(Transit.folderName)/1/Image.png", "1"), folder.file("Plan.txt", "2")])
+        #expect(files.files.map { files.isCopy($0) } == [true, false])
     }
 
     @Test func removingALinkLeavesTheOriginal() async {

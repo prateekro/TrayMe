@@ -20,6 +20,12 @@ final class FilesManager {
         var overLimit = 0
     }
 
+    /// A file that another app has written for the shelf, or couldn't write.
+    nonisolated struct Arrival: Sendable {
+        let url: URL
+        let isComplete: Bool
+    }
+
     nonisolated enum Group { case references, copies, everything }
 
     @ObservationIgnored private let settings: AppSettings
@@ -128,12 +134,12 @@ final class FilesManager {
         var outcome = Outcome()
         let room = max(0, settings.filesLimit - files.count)
         outcome.overLimit = max(0, urls.count - room)
-        let folder = settings.copiesFiles ? storage : nil
+        let copies = settings.copiesFiles
         var rest = urls.prefix(room)
-        var shelf = await FileAccess.shelf(of: files, storage: folder)
+        var shelf = await FileAccess.shelf(of: files, storage: storage)
         while !rest.isEmpty {
             let step = await FileAccess.add(
-                rest, to: shelf, storage: folder, bookmarks: bookmarks,
+                rest, to: shelf, storage: storage, copies: copies, bookmarks: bookmarks,
                 for: outcome.added == 0 ? .milliseconds(50) : .milliseconds(250)
             )
             shelf = step.shelf
@@ -151,12 +157,32 @@ final class FilesManager {
         return outcome
     }
 
+    /// Adds files as they arrive. They have no other home, so TrayMe keeps them as copies.
+    func receive(_ arrivals: AsyncStream<Arrival>, onFirst: @escaping (FileItem.ID) -> Void = { _ in }) async -> Outcome {
+        waitingAdds += 1
+        defer { waitingAdds -= 1 }
+        var total = Outcome()
+        for await arrival in arrivals {
+            guard arrival.isComplete else {
+                total.failed.append(arrival.url.lastPathComponent)
+                continue
+            }
+            let outcome = await add([arrival.url]) { [isFirst = total.added == 0] in if isFirst { onFirst($0) } }
+            total.added += outcome.added
+            total.duplicates += outcome.duplicates
+            total.failed += outcome.failed
+            total.overLimit += outcome.overLimit
+            await FileAccess.delete([arrival.url])
+        }
+        return total
+    }
+
     // MARK: Removing
 
-    /// Returns a closure that brings the file back. Copies are deleted once that is no longer possible.
+    /// Returns a closure that brings the files back. Copies are deleted once that is no longer possible.
     @discardableResult
-    func remove(_ id: FileItem.ID) -> (() -> Void)? {
-        remove { $0.id == id }
+    func remove(_ ids: Set<FileItem.ID>) -> (() -> Void)? {
+        remove { ids.contains($0.id) }
     }
 
     @discardableResult
@@ -217,8 +243,8 @@ final class FilesManager {
         NSWorkspace.shared.open(file.url)
     }
 
-    func reveal(_ file: FileItem) {
-        NSWorkspace.shared.activateFileViewerSelecting([file.url])
+    func reveal(_ files: [FileItem]) {
+        NSWorkspace.shared.activateFileViewerSelecting(files.map(\.url))
     }
 
     func openStorageFolder() {

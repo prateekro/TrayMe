@@ -1,9 +1,13 @@
 import AppKit
+import os
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var core: Core?
     private var statusItem: NSStatusItem?
+    private var confirmation: Task<Void, Never>?
+    private var lastService = Date.distantPast
+    private static let icon = NSImage(systemSymbolName: "tray.2.fill", accessibilityDescription: "TrayMe")
 
     /// Everything that lives as long as the app.
     private struct Core {
@@ -34,7 +38,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             hotkey: GlobalHotkey { panel.toggle() },
             edge: EdgeActivator(
                 onScroll: { panel.show() },
-                onFileDrag: { if settings.filesEnabled { panel.show(pane: .files, forDrag: true) } }
+                onDrag: { content in
+                    if let pane = model.destination(for: content) { panel.show(pane: pane, forDrag: true) }
+                }
             ),
             windows: Windows(settings: settings, clipboard: clipboard)
         )
@@ -45,9 +51,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.onChange = { [weak self] in self?.applySettings() }
         applySettings()
         makeStatusItem()
+        NSApp.servicesProvider = self
         Task {
             await files.restoreAccess()
             panel.prepare()
+            await Transit.clean()
         }
         if !settings.hasStarted { introduce() }
     }
@@ -64,9 +72,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         core?.files.flush()
     }
 
-    /// Opening the app again, for example from Finder, shows the panel.
+    /// Opening the app again, for example from Finder, shows the panel. macOS also does this just before it
+    /// delivers something from the Services menu, and then the panel stays closed.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        core?.panel.show()
+        Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            if Date.now.timeIntervalSince(lastService) > 1 { core?.panel.show() }
+        }
         return false
     }
 
@@ -89,6 +101,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let shortcut = core.settings.hotkeyEnabled && !core.settings.hotkeyWasRefused
             ? "press \(core.settings.hotkey.displayString) or " : ""
         core.model.notify("Welcome to TrayMe. To open it again, \(shortcut)click the tray icon in the menu bar.", for: .seconds(60))
+    }
+
+    // MARK: Services
+
+    /// "Add to TrayMe" in the Services menu of other apps. The name of this method is in Info.plist.
+    @objc func addToTrayMe(_ pasteboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>) {
+        lastService = .now
+        if core?.model.receive(pasteboard, sent: true) == true {
+            confirmInMenuBar()
+        } else {
+            Log.app.info("Nothing usable came from the Services menu")
+            error.pointee = "TrayMe can't keep this."
+        }
+    }
+
+    /// The panel stays closed, so the menu bar icon says that it worked.
+    private func confirmInMenuBar() {
+        guard let button = statusItem?.button else { return }
+        button.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: "Added to TrayMe")
+        NSAccessibility.post(element: button, notification: .announcementRequested, userInfo: [
+            .announcement: "Added to TrayMe", .priority: NSAccessibilityPriorityLevel.high.rawValue
+        ])
+        confirmation?.cancel()
+        confirmation = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { button.image = Self.icon }
+        }
     }
 
     // MARK: Settings
@@ -116,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func makeStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "tray.2.fill", accessibilityDescription: "TrayMe")
+        item.button?.image = Self.icon
         item.button?.target = self
         item.button?.action = #selector(statusItemClicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])

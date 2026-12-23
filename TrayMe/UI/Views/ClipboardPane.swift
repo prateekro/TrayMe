@@ -147,6 +147,7 @@ private struct FavoriteChip: View {
                 model.copyClip(item.id)
             }
         }
+        .onDragOut { model.dragClip(item) }
         .contextMenu { ClipActions(model: model, item: item) }
         .help(ClipDetails.text(item))
         .accessibilityElement(children: .ignore)
@@ -165,26 +166,9 @@ private struct ClipIcon: View {
         if item.type == .image {
             ClipThumbnail(url: model.clipboard.imageURL(item.id))
         } else {
-            Image(systemName: symbol)
+            Image(systemName: item.symbol)
                 .font(.system(size: size))
                 .foregroundStyle(.secondary)
-        }
-    }
-
-    private var symbol: String {
-        if item.isSecret { return "lock" }
-        return switch item.type {
-        case .text:
-            switch item.contact {
-            case .email: "envelope"
-            case .phone: "phone"
-            case .address: "mappin.and.ellipse"
-            case nil: "text.alignleft"
-            }
-        case .url: "link"
-        case .code: "chevron.left.forwardslash.chevron.right"
-        case .image: "photo"
-        case .file: item.fileURLs.count > 1 ? "doc.on.doc" : "doc"
         }
     }
 }
@@ -240,6 +224,9 @@ private struct ClipActions: View {
         Button(item.isFavorite ? "Remove from Favorites" : "Add to Favorites") {
             model.clipboard.toggleFavorite(item.id)
         }
+        if !item.isSecret {
+            Button("Share…") { model.shareClip(item) }
+        }
         Divider()
         if let source = item.source, let name = AppNames.name(of: source),
            model.settings.skipsPasswordApps, !model.settings.excludedApps.contains(source) {
@@ -254,10 +241,7 @@ private struct ClipActions: View {
         func url(_ start: String, allowed: CharacterSet) -> URL? {
             text.addingPercentEncoding(withAllowedCharacters: allowed).flatMap { URL(string: start + $0) }
         }
-        if item.type == .url {
-            guard let link = URL(string: text), link.scheme == "https" || link.scheme == "http" else { return nil }
-            return ("Open Link", link)
-        }
+        if item.type == .url { return item.link.map { ("Open Link", $0) } }
         switch item.contact {
         case .email: return url("mailto:", allowed: .urlPathAllowed).map { ("Write Email", $0) }
         case .phone: return URL(string: "tel:" + text.filter { $0.isNumber || $0 == "+" }).map { ("Call", $0) }
@@ -298,6 +282,7 @@ private struct ClipRow: View {
                 model.copyClip(item.id)
             }
         }
+        .onDragOut { model.dragClip(item) }
         .contextMenu { ClipActions(model: model, item: item) }
         .help(ClipDetails.text(item))
         .accessibilityElement(children: .ignore)
@@ -308,6 +293,7 @@ private struct ClipRow: View {
             model.clipboard.toggleFavorite(item.id)
         }
         .accessibilityAction(named: "Edit") { model.editClip(item.id) }
+        .accessibilityAction(named: "Share") { model.shareClip(item) }
         .accessibilityAction(named: "Delete") { model.deleteClip(item.id) }
     }
 
@@ -321,6 +307,9 @@ private struct ClipRow: View {
                 }
                 if item.type != .file {
                     IconButton("Edit", symbol: "pencil") { model.editClip(item.id) }
+                }
+                if !item.isSecret {
+                    IconButton("Share", symbol: "square.and.arrow.up") { model.shareClip(item) }
                 }
                 IconButton("Delete", symbol: "xmark") { model.deleteClip(item.id) }
             }

@@ -81,6 +81,30 @@ nonisolated struct ClipboardItem: Identifiable, Codable, Hashable, Sendable {
         return content.split(separator: "\n").map { URL(fileURLWithPath: String($0)) }
     }
 
+    var symbol: String {
+        if isSecret { return "lock" }
+        return switch type {
+        case .text:
+            switch contact {
+            case .email: "envelope"
+            case .phone: "phone"
+            case .address: "mappin.and.ellipse"
+            case nil: "text.alignleft"
+            }
+        case .url: "link"
+        case .code: "chevron.left.forwardslash.chevron.right"
+        case .image: "photo"
+        case .file: fileURLs.count > 1 ? "doc.on.doc" : "doc"
+        }
+    }
+
+    /// The web address of a link clip.
+    var link: URL? {
+        guard type == .url, let url = URL(string: content.trimmingCharacters(in: .whitespacesAndNewlines)),
+              url.scheme == "https" || url.scheme == "http" else { return nil }
+        return url
+    }
+
     var contact: TextClassifier.Contact? {
         type == .text && !isSecret ? TextClassifier.contact(in: content) : nil
     }

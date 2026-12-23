@@ -54,6 +54,29 @@ TrayMe is free. There is nothing to buy in the app.
 macOS can ask whether TrayMe may read what you copy in other apps. The clipboard history needs this permission.
 ```
 
+## Version 1.2
+
+Not submitted yet. Use these when 1.2 goes to the store.
+
+**What's New**
+
+```
+• Drag a clip straight into any app.
+• Drop almost anything on TrayMe: photos, pictures from web pages, mail attachments and selected text.
+• Select several files, then drag, copy, share or remove them together.
+• Share clips, files and notes with AirDrop, Messages, Mail and more.
+• Right-click text or files in other apps and choose Services > Add to TrayMe.
+• TrayMe can open when you log in. It asks you once.
+• Fixed: a file dropped on an open note now goes to the shelf.
+```
+
+**Lines to change in the description**
+
+- CLIPBOARD, after "Search the way you think": `• Drag a clip straight into another app.`
+- FILES, instead of the first line: `• Drag files, photos, mail attachments or pictures from web pages to the top of the screen and pick them up again later, in any app.`
+- FILES, after "Hold up to 500 files": `• Select several files and drag or share them together.`
+- NOTES, after "Write at once": `• Drop selected text to make a note.`
+
 ## Fields
 
 | Field | Value |

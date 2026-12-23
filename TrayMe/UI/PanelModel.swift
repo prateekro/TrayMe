@@ -19,18 +19,30 @@ final class PanelModel {
 
     var selectedClip: ClipboardItem.ID?
     var editedClip: ClipboardItem.ID?
-    var selectedFile: FileItem.ID?
+    var fileSelection = FileSelection()
+    /// The file that keys and Quick Look act on. Setting it selects only this one.
+    var selectedFile: FileItem.ID? {
+        get { fileSelection.lead }
+        set { fileSelection = FileSelection(newValue) }
+    }
     /// How many cards fit in a row, so the up and down keys can jump rows.
     @ObservationIgnored var fileColumns = 1
     var isShowingMarkdown = false
-    /// True while files are dragged over the panel.
-    var isDropTarget = false
+    /// Where a drop would go while something is dragged over the panel.
+    var dropTarget: Pane?
+    /// True until the person has answered whether TrayMe should open at login.
+    private(set) var asksAboutLogin = false
 
     private(set) var toast: Toast?
     /// Set each time the panel opens, so "2 min ago" is right without a running clock.
     private(set) var now = Date.now
 
     @ObservationIgnored var closePanel: () -> Void = {}
+    @ObservationIgnored var openPanel: (Pane) -> Void = { _ in }
+    @ObservationIgnored var startDrag: ([NSPasteboardWriting], NSImage?) -> Void = { _, _ in }
+    @ObservationIgnored var share: (Sharing.Content) -> Void = { _ in }
+    @ObservationIgnored var opensAtLogin: () -> Bool = { LoginItem.isOn }
+    @ObservationIgnored var setLoginItem: (Bool) -> String? = { LoginItem.set($0) }
     @ObservationIgnored var showSettings: () -> Void = {}
     @ObservationIgnored var editImage: (URL) -> Void = { _ in }
     @ObservationIgnored let quickLook = QuickLook()
@@ -67,6 +79,9 @@ final class PanelModel {
         notes.searchText = ""
         notes.resort()
         clipboard.checkAccess()
+        // Only one file stays selected, so ⌘⌫ can't remove a forgotten group.
+        selectedFile = fileSelection.lead
+        asksAboutLogin = !settings.hasAnsweredLogin && !opensAtLogin()
         selectedClip = clipboard.visibleItems.first?.id
         show(requested ?? settings.startPane)
         Task { await files.refresh() }
@@ -148,22 +163,24 @@ final class PanelModel {
                 focus(.notesSearch)
             }
         case .move(let direction): move(direction)
+        case .extend(let direction): move(direction, extends: true)
+        case .selectAll: fileSelection.selectAll(in: files.visibleFiles.map(\.id))
         case .open(let plainText):
             if pane == .files {
-                if let file = files.file(selectedFile) { open(file) }
+                open(selectedFiles)
             } else if let selectedClip {
                 useClip(selectedClip, plainText: plainText)
             }
         case .copy:
             if pane == .files {
-                if let file = files.file(selectedFile) { copy(file) }
+                copy(selectedFiles)
             } else if let selectedClip {
                 copyClip(selectedClip)
             }
         case .paste: addFiles(from: .general)
         case .delete:
             if pane == .files {
-                if let selectedFile { removeFile(selectedFile) }
+                removeFiles(selectedFiles)
             } else if let selectedClip {
                 deleteClip(selectedClip)
             }
@@ -191,7 +208,7 @@ final class PanelModel {
         }
     }
 
-    private func move(_ direction: PanelCommand.Direction) {
+    private func move(_ direction: PanelCommand.Direction, extends: Bool = false) {
         if pane == .clipboard {
             let step = direction == .up ? -1 : 1
             selectedClip = Self.step(from: selectedClip, by: step, in: clipboard.visibleItems.map(\.id))
@@ -202,7 +219,13 @@ final class PanelModel {
             case .left: -1
             case .right: 1
             }
-            selectedFile = Self.step(from: selectedFile, by: step, in: files.visibleFiles.map(\.id))
+            let order = files.visibleFiles.map(\.id)
+            let next = Self.step(from: selectedFile, by: step, in: order)
+            if extends, let next {
+                fileSelection.extend(to: next, in: order)
+            } else {
+                selectedFile = next
+            }
             if quickLook.isVisible, let file = files.file(selectedFile) { quickLook.show(file.url) }
         }
     }
@@ -256,6 +279,22 @@ final class PanelModel {
         notify("Text copied")
     }
 
+    /// Hands a clip to the pointer, to drop it in any app.
+    func dragClip(_ item: ClipboardItem) {
+        let preview = DragPreview(
+            picture: item.type == .image ? ThumbnailCache.shared.cached(clipboard.imageURL(item.id), 80) : nil,
+            symbol: item.symbol, text: item.summary.components(separatedBy: .newlines).first ?? ""
+        )
+        startDrag(clipboard.dragObjects(item), DragPreview.image(preview))
+    }
+
+    func shareClip(_ item: ClipboardItem) {
+        let items = clipboard.shareItems(item)
+        guard !items.isEmpty else { return notify("This clip can't be shared") }
+        let text = item.type.isText ? Note(content: item.content) : nil
+        share(Sharing.Content(items: items, fileName: text?.fileName))
+    }
+
     func editClip(_ id: ClipboardItem.ID) {
         guard let item = clipboard.item(id) else { return }
         selectedClip = id
@@ -296,17 +335,84 @@ final class PanelModel {
 
     // MARK: Files
 
-    func addFiles(_ urls: [URL]) {
+    func addFiles(_ urls: [URL], sent: Bool = false) {
         guard !urls.isEmpty else { return }
         activate(.files)
         Task {
             let outcome = await files.add(urls) { [weak self] in self?.selectedFile = $0 }
-            if let message = Self.message(for: outcome, limit: settings.filesLimit) { notify(message) }
+            report(outcome, sent: sent)
+        }
+    }
+
+    /// Files that were sent from the Services menu arrive while the panel is closed.
+    /// It opens only when something went wrong, because otherwise nobody would know.
+    private func report(_ outcome: FilesManager.Outcome, sent: Bool) {
+        guard let message = Self.message(for: outcome, limit: settings.filesLimit) else { return }
+        if sent, outcome.overLimit > 0 || !outcome.failed.isEmpty { openPanel(.files) }
+        notify(message)
+    }
+
+    // MARK: Taking things in
+
+    /// Where something that is dropped goes. Nil when there is no place for it.
+    func destination(for content: DropContent) -> Pane? {
+        switch content {
+        case .files, .promises: settings.filesEnabled ? .files : nil
+        case .image: settings.filesEnabled ? .files : .clipboard
+        case .text: settings.notesEnabled ? .notes : .clipboard
+        }
+    }
+
+    /// Takes what was dropped, or sent from the Services menu. Files and pictures go on the shelf.
+    /// Text becomes a note, because a clip would be gone after a while.
+    @discardableResult
+    func receive(_ pasteboard: NSPasteboard, sent: Bool = false) -> Bool {
+        guard let content = DropContent.of(pasteboard), let pane = destination(for: content) else { return false }
+        switch content {
+        case .files:
+            addFiles(from: pasteboard, sent: sent)
+        case .promises:
+            let receivers = pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver]
+            guard let receivers, !receivers.isEmpty else { return false }
+            receive(FilePromises.receive(receivers), sent: sent)
+        case .image:
+            guard let data = DropContent.image(on: pasteboard) else { return false }
+            if pane == .clipboard {
+                clipboard.addImage(data)
+            } else {
+                activate(.files)
+                Task {
+                    guard let url = await Transit.store(image: data) else { return notify("This picture couldn't be read") }
+                    addFiles([url], sent: sent)
+                }
+            }
+        case .text:
+            let text = DropContent.text(on: pasteboard)
+            guard text.utf8.count <= ClipboardManager.maxTextBytes else {
+                notify("This text is too long")
+                return false
+            }
+            if pane == .clipboard {
+                clipboard.addText(text)
+            } else {
+                notes.add(text, title: DropContent.title(on: pasteboard))
+                isShowingMarkdown = false
+                self.pane = .notes
+            }
+        }
+        return true
+    }
+
+    func receive(_ arrivals: AsyncStream<FilesManager.Arrival>, sent: Bool = false) {
+        activate(.files)
+        Task {
+            let outcome = await files.receive(arrivals) { [weak self] in self?.selectedFile = $0 }
+            report(outcome, sent: sent)
         }
     }
 
     /// Adds copied or dropped files. Reads them a few at a time, because hundreds at once would freeze the panel.
-    func addFiles(from pasteboard: NSPasteboard) {
+    func addFiles(from pasteboard: NSPasteboard, sent: Bool = false) {
         let items = (pasteboard.pasteboardItems ?? []).filter { $0.types.contains(.fileURL) }
         guard !items.isEmpty else { return notify("There are no files on the clipboard") }
         Task {
@@ -316,7 +422,7 @@ final class PanelModel {
                 if let text = item.string(forType: .fileURL),
                    let url = NSURL(pasteboardPropertyList: text, ofType: .fileURL)?.filePathURL { urls.append(url) }
             }
-            addFiles(urls)
+            addFiles(urls, sent: sent)
         }
     }
 
@@ -341,25 +447,75 @@ final class PanelModel {
         number == 1 ? "1 file" : "\(number.formatted()) files"
     }
 
-    func open(_ file: FileItem) {
-        if file.isMissing || !files.open(file) {
-            notify("“\(file.name)” can't be opened. It may have been moved or deleted.")
+    /// The selected files, in the order of the shelf.
+    var selectedFiles: [FileItem] {
+        files.visibleFiles.filter { fileSelection.ids.contains($0.id) }
+    }
+
+    /// What an action on one card is about: the whole selection when the card is part of it.
+    func targets(of file: FileItem) -> [FileItem] {
+        fileSelection.ids.contains(file.id) ? selectedFiles : [file]
+    }
+
+    func clickFile(_ id: FileItem.ID, command: Bool = false, shift: Bool = false) {
+        activate(.files)
+        let order = files.visibleFiles.map(\.id)
+        if command {
+            fileSelection.toggle(id, in: order)
+        } else if shift {
+            fileSelection.extend(to: id, in: order)
+        } else {
+            selectedFile = id
+        }
+        if quickLook.isVisible, let file = files.file(selectedFile) { quickLook.show(file.url) }
+    }
+
+    /// Hands the selection to the pointer, or only this file when it isn't selected.
+    func dragFile(_ file: FileItem) {
+        if !fileSelection.ids.contains(file.id) { selectedFile = file.id }
+        let dragged = selectedFiles.filter { !$0.isMissing }
+        guard !dragged.isEmpty else { return }
+        let shown = file.isMissing ? dragged[0] : file
+        let preview = DragPreview(
+            picture: ThumbnailCache.shared.cachedFilePreview(shown.url), symbol: "doc",
+            text: dragged.count == 1 ? shown.name : "\(dragged.count) files"
+        )
+        startDrag(dragged.map { $0.url as NSURL }, DragPreview.image(preview))
+    }
+
+    func shareFiles(_ files: [FileItem]) {
+        let urls = files.filter { !$0.isMissing }.map(\.url)
+        if !urls.isEmpty { share(Sharing.Content(items: urls)) }
+    }
+
+    private static let mostToOpen = 20
+
+    func open(_ wanted: [FileItem]) {
+        guard !wanted.isEmpty else { return }
+        guard wanted.count <= Self.mostToOpen else {
+            return notify("Select up to \(Self.mostToOpen) files to open them together")
+        }
+        let failed = wanted.filter { $0.isMissing || !files.open($0) }
+        if let file = failed.first {
+            notify(failed.count == 1
+                ? "“\(file.name)” can't be opened. It may have been moved or deleted."
+                : "\(Self.count(failed.count)) can't be opened. They may have been moved or deleted.")
         } else {
             closePanel()
         }
     }
 
-    func reveal(_ file: FileItem) {
-        files.reveal(file)
+    func reveal(_ files: [FileItem]) {
+        self.files.reveal(files)
         closePanel()
     }
 
-    func copy(_ file: FileItem) {
-        selectedFile = file.id
+    func copy(_ files: [FileItem]) {
+        guard !files.isEmpty else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.writeObjects([file.url as NSURL])
-        notify("Copied")
+        pasteboard.writeObjects(files.map { $0.url as NSURL })
+        notify(files.count == 1 ? "Copied" : "\(Self.count(files.count)) copied")
     }
 
     func copyImage(in file: FileItem) {
@@ -379,14 +535,18 @@ final class PanelModel {
         return ImageFiles.encode(data)?.png
     }
 
-    func removeFile(_ id: FileItem.ID) {
-        let ids = files.visibleFiles.map(\.id)
-        guard let file = files.file(id), let undo = files.remove(id) else { return }
-        if selectedFile == id { selectedFile = Self.neighbor(of: id, in: ids) }
+    func removeFiles(_ removed: [FileItem]) {
+        let order = files.visibleFiles.map(\.id)
+        let ids = Set(removed.map(\.id))
+        let before = fileSelection
+        guard let first = removed.first, let last = removed.last, let undo = files.remove(ids) else { return }
+        if !ids.isDisjoint(with: before.ids) {
+            selectedFile = Self.neighbor(of: last.id, in: order.filter { $0 == last.id || !ids.contains($0) })
+        }
         quickLook.close()
-        notify("Removed “\(file.name)”") { [weak self] in
+        notify(removed.count == 1 ? "Removed “\(first.name)”" : "Removed \(Self.count(removed.count))") { [weak self] in
             undo()
-            self?.selectedFile = id
+            self?.fileSelection = before
         }
     }
 
@@ -417,6 +577,19 @@ final class PanelModel {
         guard let note = notes.notes.first(where: { $0.id == id }) else { return }
         let undo = notes.delete(id)
         if !note.isEmpty { notify("Deleted “\(note.displayTitle)”", undo: undo) }
+    }
+
+    func shareNote(_ note: Note) {
+        if !note.isEmpty { share(Sharing.Content(items: [note.markdown], fileName: note.fileName)) }
+    }
+
+    // MARK: Opening at login
+
+    func answerLogin(_ wantsIt: Bool) {
+        settings.hasAnsweredLogin = true
+        asksAboutLogin = false
+        guard wantsIt else { return notify("You can turn it on later in Settings") }
+        notify(setLoginItem(true) ?? "TrayMe will open when you log in")
     }
 
     // MARK: Messages

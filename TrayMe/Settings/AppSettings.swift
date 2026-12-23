@@ -10,6 +10,8 @@ final class AppSettings {
     // General
     /// False until TrayMe has shown itself once.
     var hasStarted: Bool { didSet { save(hasStarted, "hasStarted") } }
+    /// True once the person has said whether TrayMe should open at login.
+    var hasAnsweredLogin: Bool { didSet { save(hasAnsweredLogin, "hasAnsweredLogin") } }
     var opensAtTopEdge: Bool { didSet { save(opensAtTopEdge, "enableMouseActivation") } }
     var hotkeyEnabled: Bool { didSet { save(hotkeyEnabled, "enableHotkeyActivation") } }
     var hotkey: Hotkey {
@@ -71,6 +73,7 @@ final class AppSettings {
         }
 
         hasStarted = value("hasStarted", false)
+        hasAnsweredLogin = value("hasAnsweredLogin", false)
         opensAtTopEdge = value("enableMouseActivation", true)
         hotkeyEnabled = value("enableHotkeyActivation", true)
         hotkey = Hotkey(
